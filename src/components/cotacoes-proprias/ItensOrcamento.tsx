@@ -161,30 +161,37 @@ export function ItensOrcamento({
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="tabela tabela-compacta whitespace-nowrap">
+          <table className="tabela tabela-compacta">
             <thead>
               <tr>
-                <th>Item do fornecedor</th>
+                <th title="Descrição como está no orçamento, com a embalagem, a validade, a origem e o IPI embaixo">Item do fornecedor</th>
                 <th>Produto pedido</th>
-                <th>Embalagem</th>
                 <th className="num">Preço</th>
                 <th className="num">Por unidade base</th>
-                <th>Validade</th>
-                <th>Origem</th>
-                <th className="num">IPI</th>
               </tr>
             </thead>
             <tbody>
               {visiveis.map((i) => {
                 const base = precoPorUnidadeBase(i.preco_negociado ?? i.preco_unitario, i.quantidade_minima, i.unidade)
                 const emEdicao = editando === i.id
+                // Embalagem, validade, origem e IPI numa linha só, embaixo da descrição
+                const detalhes = [
+                  [
+                    i.quantidade && i.quantidade !== 1 ? `${i.quantidade.toLocaleString('pt-BR')}×` : '',
+                    i.quantidade_minima != null ? i.quantidade_minima.toLocaleString('pt-BR') : '',
+                    i.unidade ?? '',
+                  ]
+                    .filter(Boolean)
+                    .join(" "),
+                  i.validade && `val. ${data(i.validade)}`,
+                  i.pais_origem,
+                  i.ipi ? `IPI ${i.ipi}%` : '',
+                ].filter(Boolean)
                 return (
                   <tr key={i.id} className="group/linha align-top">
-                    <td className="max-w-[280px]">
-                      <div className="flex items-center gap-1">
-                        <span className="truncate" title={i.descricao}>
-                          {i.descricao}
-                        </span>
+                    <td className="min-w-[220px]">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span>{i.descricao}</span>
                         {i.manual && (
                           <>
                             <span className="selo h-5 shrink-0 px-1.5 text-[11px]" title="Não veio na leitura: foi incluído depois">
@@ -202,11 +209,10 @@ export function ItensOrcamento({
                           </>
                         )}
                       </div>
-                      {i.obs && (
-                        <div className={`whitespace-normal text-[11.5px] ${i.pedido ? 'text-oxido' : 'text-ardosia'}`}>{i.obs}</div>
-                      )}
+                      {detalhes.length > 0 && <div className="text-[11.5px] text-ardosia">{detalhes.join(' · ')}</div>}
+                      {i.obs && <div className={`text-[11.5px] ${i.pedido ? 'text-oxido' : 'text-ardosia'}`}>{i.obs}</div>}
                     </td>
-                    <td className="min-w-[240px]">
+                    <td className="min-w-[220px]">
                       {emEdicao ? (
                         <SeletorProdutoPedido
                           pedidos={pedidos}
@@ -215,35 +221,29 @@ export function ItensOrcamento({
                           onCancelar={() => setEditando(null)}
                         />
                       ) : (
-                        <div className="flex items-center gap-1">
+                        <div>
                           {i.pedido ? (
-                            <>
-                              <span className="truncate" title={`${i.pedido.codigo} · ${i.pedido.nome}`}>
-                                {i.pedido.nome}
-                              </span>
-                              <QuantidadePedida produto={i.pedido} />
-                            </>
+                            <span title={`${i.pedido.codigo} · ${i.pedido.nome}`}>{i.pedido.nome}</span>
                           ) : (
                             <span className="text-ardosia-2">fora da cotação</span>
                           )}
-                          {i.origem === 'ia' && <span className="selo h-5 shrink-0 px-1.5 text-[11px]">a conferir</span>}
-                          <button
-                            onClick={() => setEditando(i.id)}
-                            className="btn btn-fantasma btn-icone btn-sm h-6 w-6 shrink-0 opacity-40 group-hover/linha:opacity-100 focus-visible:opacity-100"
-                            title="Trocar o produto pedido"
-                            aria-label={`Trocar o produto pedido de ${i.descricao}`}
-                          >
-                            <Pencil size={13} />
-                          </button>
+                          {/* Selos e lápis juntos na linha de baixo: o lápis não sobra sozinho */}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                            {i.pedido && <QuantidadePedida produto={i.pedido} />}
+                            {i.origem === 'ia' && <span className="selo h-5 shrink-0 px-1.5 text-[11px]">a conferir</span>}
+                            <button
+                              onClick={() => setEditando(i.id)}
+                              className="btn btn-fantasma btn-icone btn-sm h-6 w-6 shrink-0 opacity-40 group-hover/linha:opacity-100 focus-visible:opacity-100"
+                              title="Trocar o produto pedido"
+                              aria-label={`Trocar o produto pedido de ${i.descricao}`}
+                            >
+                              <Pencil size={13} />
+                            </button>
+                          </div>
                         </div>
                       )}
                     </td>
-                    <td className="text-ardosia">
-                      {i.quantidade && i.quantidade !== 1 ? `${i.quantidade.toLocaleString('pt-BR')}× ` : ''}
-                      {i.quantidade_minima != null ? `${i.quantidade_minima.toLocaleString('pt-BR')} ` : ''}
-                      {i.unidade ?? ''}
-                    </td>
-                    <td className="num">
+                    <td className="num whitespace-nowrap">
                       <PrecoNegociavel
                         precoOrcamento={i.preco_unitario}
                         precoNegociado={i.preco_negociado}
@@ -251,12 +251,9 @@ export function ItensOrcamento({
                         gravar={negociar ? (preco) => negociar(i.id, orcamentoId, cotacaoPropriaId, preco) : undefined}
                       />
                     </td>
-                    <td className="num">
+                    <td className="num whitespace-nowrap">
                       <LeituraPreco valor={base.valor} base={base.base} />
                     </td>
-                    <td className="text-ardosia">{i.validade ? data(i.validade) : '—'}</td>
-                    <td className="text-[12.5px] text-ardosia">{i.pais_origem ?? '—'}</td>
-                    <td className="num text-ardosia">{i.ipi ? `${i.ipi}%` : '—'}</td>
                   </tr>
                 )
               })}

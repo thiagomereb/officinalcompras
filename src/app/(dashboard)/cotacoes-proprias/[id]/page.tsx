@@ -228,7 +228,7 @@ export default async function CotacaoPropriaPage({
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="tabela tabela-compacta whitespace-nowrap">
+            <table className="tabela tabela-compacta">
               <thead>
                 <tr>
                   <th>Fornecedor</th>
@@ -248,11 +248,11 @@ export default async function CotacaoPropriaPage({
                       </Link>
                       {o.conferir > 0 && <span className="selo ml-2 h-5 px-1.5 text-[11px]">{o.conferir} a conferir</span>}
                     </td>
-                    <td className="leitura text-[12.5px] text-ardosia">{o.numero ?? '—'}</td>
-                    <td className="text-ardosia">{dataCurta(o.data)}</td>
+                    <td className="leitura max-w-[200px] break-all text-[12.5px] text-ardosia">{o.numero ?? '—'}</td>
+                    <td className="whitespace-nowrap text-ardosia">{dataCurta(o.data)}</td>
                     <td className="num leitura">{o.itens}</td>
                     <td className="num leitura">{o.produtos}</td>
-                    <td className="num leitura">{o.total != null ? moeda(o.total) : '—'}</td>
+                    <td className="num leitura whitespace-nowrap">{o.total != null ? moeda(o.total) : '—'}</td>
                   </tr>
                 ))}
               </tbody>

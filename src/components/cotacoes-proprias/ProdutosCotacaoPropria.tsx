@@ -75,25 +75,47 @@ function RemoverIncluido({ p, cotacaoPropriaId, remover }: { p: ProdutoPedido; c
   )
 }
 
-function NomeProduto({ p, remocao, edicao }: { p: ProdutoPedido; remocao?: React.ReactNode; edicao?: React.ReactNode }) {
+// O nome quebra em mais de uma linha se precisar; código e teor ficam embaixo,
+// em vez de ocupar colunas próprias (a tabela cabe sem rolar para o lado)
+function NomeProduto({
+  p,
+  remocao,
+  edicao,
+  extra,
+}: {
+  p: ProdutoPedido
+  remocao?: React.ReactNode
+  edicao?: React.ReactNode
+  extra?: React.ReactNode
+}) {
   return (
-    <>
-      <Link href={`/insumos/${p.insumo_id}`} className="hover:underline">
-        {p.nome}
-      </Link>
-      {p.novo_no_cadastro && (
-        <span className="selo ml-2 h-5 px-1.5 text-[11px]" title="Entrou no cadastro de insumos com esta cotação">
-          novo no cadastro
+    <div className="min-w-[200px]">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <Link href={`/insumos/${p.insumo_id}`} className="hover:underline">
+          {p.nome}
+        </Link>
+        {p.novo_no_cadastro && (
+          <span className="selo h-5 px-1.5 text-[11px]" title="Entrou no cadastro de insumos com esta cotação">
+            novo no cadastro
+          </span>
+        )}
+        {p.incluido_a_mao && (
+          <span className="selo h-5 px-1.5 text-[11px]" title="Não veio no PDF da cotação: foi incluído depois">
+            incluído à mão
+          </span>
+        )}
+        {extra}
+      </div>
+      {/* Os botões ficam na linha do código: num nome longo não sobram sozinhos numa linha */}
+      <div className="flex items-center gap-0.5 text-[11.5px] text-ardosia">
+        <span className="leitura">
+          {p.codigo}
+          {p.teor != null && ` · teor ${quantidadeBR(p.teor)}%`}
         </span>
-      )}
-      {p.incluido_a_mao && (
-        <span className="selo ml-2 h-5 px-1.5 text-[11px]" title="Não veio no PDF da cotação: foi incluído depois">
-          incluído à mão
-        </span>
-      )}
-      {edicao}
-      {remocao}
-    </>
+        {edicao}
+        {remocao}
+      </div>
+    </div>
   )
 }
 
@@ -236,18 +258,17 @@ export function ProdutosCotacaoPropria({
           vazio(termo ? `Nenhum produto corresponde a “${busca.trim()}”.` : 'Nenhum produto nesta situação.')
         ) : (
           <div className="overflow-x-auto">
-            <table className="tabela tabela-compacta whitespace-nowrap">
+            <table className="tabela tabela-compacta">
               <thead>
                 <tr>
                   <th className="num" title="Quantos fornecedores cotaram o produto">
                     QF
                   </th>
-                  <th>Código</th>
                   <th>Produto</th>
-                  <th className="num">Teor</th>
                   <th className="num">Pedido</th>
-                  <th className="num">Menor preço</th>
-                  <th>Fornecedor (ME)</th>
+                  <th className="num" title="Menor preço por unidade base entre os orçamentos (ME) e de quem é">
+                    Menor preço
+                  </th>
                   <th className="num">Valor do pedido</th>
                 </tr>
               </thead>
@@ -258,7 +279,6 @@ export function ProdutosCotacaoPropria({
                   return (
                     <tr key={p.id} className={r.qf === 0 ? 'text-ardosia' : undefined}>
                       <td className={`num leitura ${r.qf === 0 ? 'text-ardosia-2' : 'font-medium'}`}>{r.qf}</td>
-                      <td className="leitura text-ardosia">{p.codigo}</td>
                       <td>
                         <NomeProduto
                           p={p}
@@ -282,8 +302,7 @@ export function ProdutosCotacaoPropria({
                           }
                         />
                       </td>
-                      <td className="num leitura text-ardosia">{p.teor != null ? `${quantidadeBR(p.teor)}%` : '—'}</td>
-                      <td className="num">
+                      <td className="num whitespace-nowrap">
                         <QuantidadeEditavel
                           quantidade={p.quantidade}
                           unidade={p.unidade}
@@ -291,11 +310,19 @@ export function ProdutosCotacaoPropria({
                           gravar={alterarQuantidade ? (q, u) => alterarQuantidade(p.id, cotacaoPropriaId, q, u) : undefined}
                         />
                       </td>
-                      <td className="num">{r.menor ? <LeituraPreco valor={r.menor.precoBase} base={r.menor.base} /> : '—'}</td>
-                      <td className="max-w-[260px] truncate text-[12.5px]" title={nomesMenor.join(', ')}>
-                        {nomesMenor.join(', ') || <span className="text-ardosia-2">—</span>}
+                      <td className="num">
+                        {r.menor ? (
+                          <>
+                            <LeituraPreco valor={r.menor.precoBase} base={r.menor.base} />
+                            <div className="ml-auto max-w-[220px] truncate text-[11.5px] text-ardosia" title={nomesMenor.join(', ')}>
+                              {nomesMenor.join(', ')}
+                            </div>
+                          </>
+                        ) : (
+                          '—'
+                        )}
                       </td>
-                      <td className="num leitura">{r.menor?.valorPedido != null ? moeda(r.menor.valorPedido) : '—'}</td>
+                      <td className="num leitura whitespace-nowrap">{r.menor?.valorPedido != null ? moeda(r.menor.valorPedido) : '—'}</td>
                     </tr>
                   )
                 })}
@@ -307,39 +334,40 @@ export function ProdutosCotacaoPropria({
         vazio(termo ? `Nenhum produto cotado por este fornecedor corresponde a “${busca.trim()}”.` : 'Este fornecedor não cotou nenhum produto do pedido.')
       ) : (
         <div className="overflow-x-auto">
-          <table className="tabela tabela-compacta whitespace-nowrap">
+          <table className="tabela tabela-compacta">
             <thead>
               <tr>
-                <th>Código</th>
                 <th>Produto</th>
                 <th className="num">Pedido</th>
-                <th>Embalagem cotada</th>
-                <th className="num">Preço</th>
-                <th className="num">Por unidade base</th>
-                <th className="text-center" title="Menor preço entre os orçamentos">
-                  ME
+                <th className="num" title="Preço da embalagem cotada, o tamanho dela e a validade">
+                  Oferta
+                </th>
+                <th className="num" title="Preço por unidade base; o ✓ marca o menor preço entre os orçamentos (ME)">
+                  Por unidade base
                 </th>
                 <th className="num">Valor do pedido</th>
-                <th>Validade</th>
               </tr>
             </thead>
             <tbody>
               {linhasFornecedor.map(({ p, melhor, outras, menorPreco }) => (
                 <tr key={p.id}>
-                  <td className="leitura text-ardosia">{p.codigo}</td>
                   <td>
-                    <NomeProduto p={p} />
-                    {melhor.aConferir && (
-                      <Link
-                        href={`/cotacoes-proprias/${cotacaoPropriaId}/orcamentos/${melhor.orcamentoId}`}
-                        className="selo ml-2 h-5 px-1.5 text-[11px] hover:underline"
-                        title="Vínculo sugerido pela leitura, ainda não conferido"
-                      >
-                        a conferir
-                      </Link>
-                    )}
+                    <NomeProduto
+                      p={p}
+                      extra={
+                        melhor.aConferir && (
+                          <Link
+                            href={`/cotacoes-proprias/${cotacaoPropriaId}/orcamentos/${melhor.orcamentoId}`}
+                            className="selo h-5 px-1.5 text-[11px] hover:underline"
+                            title="Vínculo sugerido pela leitura, ainda não conferido"
+                          >
+                            a conferir
+                          </Link>
+                        )
+                      }
+                    />
                   </td>
-                  <td className="num">
+                  <td className="num whitespace-nowrap">
                     <QuantidadeEditavel
                       quantidade={p.quantidade}
                       unidade={p.unidade}
@@ -347,22 +375,24 @@ export function ProdutosCotacaoPropria({
                       gravar={alterarQuantidade ? (q, u) => alterarQuantidade(p.id, cotacaoPropriaId, q, u) : undefined}
                     />
                   </td>
-                  <td className="text-ardosia">
-                    {melhor.embalagens && melhor.embalagens !== 1 ? `${quantidadeBR(melhor.embalagens)}× ` : ''}
-                    {melhor.embalagem != null ? `${quantidadeBR(melhor.embalagem)} ` : ''}
-                    {melhor.unidade ?? ''}
-                    {outras > 0 && <span className="ml-1.5 text-[11.5px] text-ardosia-2">+{outras} embalagem(ns)</span>}
+                  <td className="num whitespace-nowrap">
+                    <span className="leitura">{moeda(melhor.precoEmbalagem)}</span>
+                    <div className="text-[11.5px] text-ardosia">
+                      {melhor.embalagens && melhor.embalagens !== 1 ? `${quantidadeBR(melhor.embalagens)}× ` : ''}
+                      {melhor.embalagem != null ? `${quantidadeBR(melhor.embalagem)} ` : ''}
+                      {melhor.unidade ?? ''}
+                      {melhor.validade && ` · val. ${data(melhor.validade)}`}
+                    </div>
+                    {outras > 0 && <div className="text-[11px] text-ardosia-2">+{outras} embalagem(ns)</div>}
                   </td>
-                  <td className="num leitura">{moeda(melhor.precoEmbalagem)}</td>
-                  <td className="num">
-                    <LeituraPreco valor={melhor.precoBase} base={melhor.base} />
+                  <td className="num whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1">
+                      {menorPreco && <Check size={14} className="text-salvia" aria-label="Menor preço entre os orçamentos" />}
+                      <LeituraPreco valor={melhor.precoBase} base={melhor.base} />
+                    </span>
                     {!melhor.comparavel && <div className="text-[11px] text-oxido">unidade diferente do pedido</div>}
                   </td>
-                  <td className="text-center">
-                    {menorPreco && <Check size={15} className="mx-auto text-salvia" aria-label="Menor preço" />}
-                  </td>
-                  <td className="num leitura">{melhor.valorPedido != null ? moeda(melhor.valorPedido) : '—'}</td>
-                  <td className="text-ardosia">{melhor.validade ? data(melhor.validade) : '—'}</td>
+                  <td className="num leitura whitespace-nowrap">{melhor.valorPedido != null ? moeda(melhor.valorPedido) : '—'}</td>
                 </tr>
               ))}
             </tbody>

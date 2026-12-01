@@ -286,26 +286,27 @@ export function ComparacaoTable({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="tabela tabela-compacta whitespace-nowrap">
+              <table className="tabela tabela-compacta">
                 <thead>
                   <tr>
                     <th className="w-10">
                       <span className="sr-only">Escolher</span>
                     </th>
-                    <th>Fornecedor</th>
+                    <th title="Com a embalagem cotada e a validade do lote embaixo">Fornecedor</th>
                     <th className="num">Preço</th>
-                    <th>Embalagem</th>
                     <th className="num">Por unidade base</th>
-                    <th className="num">Entrega</th>
-                    <th className="num">Pgto</th>
-                    <th className="num">Frete</th>
-                    <th>Validade lote</th>
+                    <th title="Prazo de entrega, prazo de pagamento e frete">Condições</th>
                   </tr>
                 </thead>
                 <tbody>
                   {grupo.candidatos.map((c) => {
                     const isEscolhido = escolhido?.cotacao_item_id === c.cotacao_item_id
                     const isSugestao = sugestao?.cotacao_item_id === c.cotacao_item_id
+                    const embalagem = [c.quantidade_minima ? String(c.quantidade_minima) : '', c.unidade ?? ''].filter(Boolean).join(' ')
+                    const detalhes = [
+                      embalagem && `emb. ${embalagem}`,
+                      c.validade && `val. ${new Date(c.validade + 'T12:00:00').toLocaleDateString('pt-BR')}`,
+                    ].filter(Boolean)
                     return (
                       <tr
                         key={c.cotacao_item_id}
@@ -323,11 +324,14 @@ export function ComparacaoTable({
                             className="h-4 w-4 cursor-pointer accent-grafite"
                           />
                         </td>
-                        <td>
-                          <span className={isEscolhido ? 'font-medium' : ''}>{c.fornecedor_nome}</span>
-                          {isSugestao && <span className="selo ml-2 h-5 px-1.5 text-[11px]">sugestão</span>}
+                        <td className="min-w-[200px]">
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            <span className={isEscolhido ? 'font-medium' : ''}>{c.fornecedor_nome}</span>
+                            {isSugestao && <span className="selo h-5 px-1.5 text-[11px]">sugestão</span>}
+                          </div>
+                          {detalhes.length > 0 && <div className="text-[11.5px] text-ardosia">{detalhes.join(' · ')}</div>}
                         </td>
-                        <td className="num">
+                        <td className="num whitespace-nowrap">
                           <PrecoNegociavel
                             precoOrcamento={c.preco_original ?? c.preco_unitario}
                             precoNegociado={c.preco_original != null ? c.preco_unitario : null}
@@ -335,11 +339,7 @@ export function ComparacaoTable({
                             gravar={!congelado && onNegociar ? (preco) => onNegociar(mapaId, c.cotacao_item_id, preco) : undefined}
                           />
                         </td>
-                        <td className="text-ardosia">
-                          {c.quantidade_minima ? `${c.quantidade_minima} ` : ''}
-                          {c.unidade ?? '—'}
-                        </td>
-                        <td className="num">
+                        <td className="num whitespace-nowrap">
                           <LeituraPreco valor={c.preco_base} base={c.unidade_base} className={isEscolhido ? 'font-medium' : ''} />
                           {!c.preco_comparavel && (
                             <div
@@ -350,13 +350,12 @@ export function ComparacaoTable({
                             </div>
                           )}
                         </td>
-                        <td className="num text-ardosia">{c.prazo_entrega_dias != null ? `${c.prazo_entrega_dias} d` : '—'}</td>
-                        <td className="num text-ardosia">{c.prazo_pagamento_dias != null ? `${c.prazo_pagamento_dias} d` : '—'}</td>
-                        <td className="num text-ardosia">
-                          {c.frete_fixo == null ? '—' : c.frete_fixo > 0 ? moeda(c.frete_fixo) : 'grátis'}
-                        </td>
-                        <td className="text-ardosia">
-                          {c.validade ? new Date(c.validade + 'T12:00:00').toLocaleDateString('pt-BR') : '—'}
+                        <td className="whitespace-nowrap text-[12.5px] text-ardosia">
+                          <div>
+                            Entrega {c.prazo_entrega_dias != null ? `${c.prazo_entrega_dias} d` : '—'} · Pgto{' '}
+                            {c.prazo_pagamento_dias != null ? `${c.prazo_pagamento_dias} d` : '—'}
+                          </div>
+                          <div>Frete {c.frete_fixo == null ? '—' : c.frete_fixo > 0 ? moeda(c.frete_fixo) : 'grátis'}</div>
                         </td>
                       </tr>
                     )
