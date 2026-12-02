@@ -106,14 +106,16 @@ export function Sidebar({ usuario }: { usuario: Usuario }) {
           aberto ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex h-16 items-center justify-between px-5">
+        {/* Logo centralizada ocupando a largura do menu; no celular o X fica
+            acima dela, para não cobrir o "farmácia" */}
+        <div className="relative flex justify-center px-5 pb-3 pt-11 lg:pt-6">
           <Link href="/dashboard" aria-label="Ir para o painel" onClick={() => setAberto(false)}>
-            <Marca altura={42} nome={false} />
+            <Marca altura={64} nome={false} />
           </Link>
           <button
             type="button"
             onClick={() => setAberto(false)}
-            className="btn btn-fantasma btn-icone btn-sm lg:hidden"
+            className="btn btn-fantasma btn-icone btn-sm absolute right-2 top-2 lg:hidden"
             aria-label="Fechar menu"
           >
             <X size={16} />
