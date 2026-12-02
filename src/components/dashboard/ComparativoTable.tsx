@@ -77,60 +77,69 @@ export function ComparativoTable({ rows }: { rows: ComparativoRow[] }) {
             <thead>
               <tr>
                 <th>Insumo</th>
-                <th>Menor preço</th>
+                <th title="Fornecedor com o menor preço por unidade base; o prazo de entrega e a validade do lote vêm embaixo">
+                  Menor preço
+                </th>
                 <th className="num">Preço</th>
-                <th className="num">2º menor</th>
-                <th className="num">Diferença</th>
-                <th className="num">Entrega</th>
-                <th>Validade lote</th>
+                <th className="num" title="Menor preço de outro fornecedor, e quanto ele custa a mais">
+                  2º menor
+                </th>
                 <th className="w-10">
                   <span className="sr-only">Abrir cotação</span>
                 </th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((row) => (
-                <tr key={row.insumo_id}>
-                  <td className="min-w-[200px]">
-                    <p className="font-medium">{row.insumo_nome}</p>
-                  </td>
-                  <td className="whitespace-nowrap">
-                    <span className="inline-flex items-center gap-2">
-                      <span className="h-3.5 w-[3px] rounded-full bg-grafite/60" aria-hidden="true" />
-                      {row.melhor_fornecedor}
-                    </span>
-                  </td>
-                  <td className="num">
-                    <LeituraPreco valor={row.melhor_preco} base={row.unidade} className="font-medium" />
-                  </td>
-                  <td className="num text-ardosia">
-                    {row.segundo_preco != null ? <LeituraPreco valor={row.segundo_preco} base={row.unidade} /> : '—'}
-                  </td>
-                  <td className="num">
-                    {row.diferenca_pct != null ? (
-                      <span className="leitura text-[12.5px]">
-                        +{row.diferenca_pct.toFixed(1).replace('.', ',')}%
+              {filtered.map((row) => {
+                // Entrega e validade em letra menor, sob o fornecedor
+                const detalhes = [
+                  row.prazo_entrega != null ? `entrega ${row.prazo_entrega} d` : '',
+                  row.validade ? `val. ${new Date(row.validade + 'T12:00:00').toLocaleDateString('pt-BR')}` : '',
+                ].filter(Boolean)
+                return (
+                  <tr key={row.insumo_id} className="align-top">
+                    <td className="min-w-[180px] font-medium">{row.insumo_nome}</td>
+                    <td className="min-w-[200px]">
+                      <span className="flex gap-2">
+                        <span className="mt-[3px] h-3.5 w-[3px] shrink-0 rounded-full bg-grafite/60" aria-hidden="true" />
+                        <span className="min-w-0">
+                          {row.melhor_fornecedor}
+                          {detalhes.length > 0 && (
+                            <span className="block text-[11.5px] text-ardosia">{detalhes.join(' · ')}</span>
+                          )}
+                        </span>
                       </span>
-                    ) : (
-                      <span className="text-ardosia-2">único</span>
-                    )}
-                  </td>
-                  <td className="num text-ardosia">{row.prazo_entrega != null ? `${row.prazo_entrega} d` : '—'}</td>
-                  <td className="whitespace-nowrap text-ardosia">
-                    {row.validade ? new Date(row.validade + 'T12:00:00').toLocaleDateString('pt-BR') : '—'}
-                  </td>
-                  <td>
-                    <Link
-                      href={`/cotacoes/${row.melhor_cotacao_id}`}
-                      className="btn btn-fantasma btn-icone btn-sm"
-                      aria-label={`Abrir o orçamento de ${row.melhor_fornecedor}`}
-                      title="Abrir orçamento"
-                    >
-                      <ArrowUpRight size={15} />
-                    </Link>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="num whitespace-nowrap">
+                      <LeituraPreco valor={row.melhor_preco} base={row.unidade} className="font-medium" />
+                    </td>
+                    <td className="num whitespace-nowrap text-ardosia">
+                      {row.segundo_preco != null ? (
+                        <>
+                          <LeituraPreco valor={row.segundo_preco} base={row.unidade} />
+                          {row.diferenca_pct != null && (
+                            <span className="leitura block text-[11.5px]">
+                              +{row.diferenca_pct.toFixed(1).replace('.', ',')}%
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-ardosia-2">único</span>
+                      )}
+                    </td>
+                    <td>
+                      <Link
+                        href={`/cotacoes/${row.melhor_cotacao_id}`}
+                        className="btn btn-fantasma btn-icone btn-sm"
+                        aria-label={`Abrir o orçamento de ${row.melhor_fornecedor}`}
+                        title="Abrir orçamento"
+                      >
+                        <ArrowUpRight size={15} />
+                      </Link>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

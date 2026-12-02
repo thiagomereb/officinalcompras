@@ -300,6 +300,9 @@
   /* ── Tabelas ────────────────────────────────────────────────────────── */
 
   .tabela {
+    /* Contém o texto só para leitor de tela (sr-only, posição absoluta) dos
+       cabeçalhos: sem isso ele escapa da rolagem da tabela e alarga a página */
+    position: relative;
     width: 100%;
     border-collapse: separate;
     border-spacing: 0;

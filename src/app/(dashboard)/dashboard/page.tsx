@@ -280,7 +280,7 @@ export default async function DashboardPage() {
 
       <ComparativoTable rows={comparativoRows} />
 
-      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2 *:min-w-0">
         <PriceHistoryChart
           data={priceHistoryData}
           fornecedores={priceHistoryFornecedores}
@@ -290,7 +290,7 @@ export default async function DashboardPage() {
         <AlertasPanel alertas={alertas} />
       </div>
 
-      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2 *:min-w-0">
         <RankingFornecedores items={rankingItems} />
       </div>
     </div>
