@@ -1,28 +1,29 @@
-// O frasco âmbar com rótulo: é onde o insumo comprado vai parar, e é de onde
-// vem o único acento de cor do sistema.
-export function Frasco({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 20 24" aria-hidden="true" className={className}>
-      <rect x="6.5" y="1" width="7" height="3.5" rx="1" fill="#1c2226" />
-      <rect x="7.5" y="4.5" width="5" height="2.5" fill="#8a5409" />
-      <path
-        d="M4 10.5A3.5 3.5 0 0 1 7.5 7h5a3.5 3.5 0 0 1 3.5 3.5V20a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"
-        fill="#b26b12"
-      />
-      <rect x="4" y="12.5" width="12" height="5.5" fill="#fff" fillOpacity="0.9" />
-      <rect x="6" y="14.5" width="5.5" height="1.4" rx="0.7" fill="#1c2226" fillOpacity="0.5" />
-    </svg>
-  )
-}
+import Image from 'next/image'
 
-export function Marca() {
+// Proporção do desenho em public/marca/officinal.svg (vetor do arquivo da marca)
+const PROPORCAO = 373.1 / 122.3
+
+// Logo da farmácia; "Compras" ao lado identifica o sistema onde não há outro
+// rótulo por perto (no menu lateral o grupo "Compras" já vem logo abaixo).
+export function Marca({ altura = 34, nome = true }: { altura?: number; nome?: boolean }) {
+  const grande = altura >= 56
   return (
-    <span className="inline-flex items-center gap-2.5">
-      <Frasco className="h-6 w-5" />
-      <span className="leading-none">
-        <span className="titulo block text-[16px]">Officinal</span>
-        <span className="rotulo mt-1 block text-[9.5px] text-ambar-tinta">Compras</span>
-      </span>
+    <span className={`inline-flex items-center ${grande ? 'gap-4' : 'gap-3'}`}>
+      <Image
+        src="/marca/officinal.svg"
+        alt="Farmácia Officinal"
+        width={Math.round(altura * PROPORCAO)}
+        height={altura}
+        loading="eager"
+        unoptimized
+      />
+      {nome && (
+        <span
+          className={`rotulo border-l border-linha leading-none ${grande ? 'py-2 pl-4 text-[12px]' : 'py-1.5 pl-3 text-[10px]'}`}
+        >
+          Compras
+        </span>
+      )}
     </span>
   )
 }

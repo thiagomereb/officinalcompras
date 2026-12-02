@@ -108,7 +108,7 @@ export function Sidebar({ usuario }: { usuario: Usuario }) {
       >
         <div className="flex h-16 items-center justify-between px-5">
           <Link href="/dashboard" aria-label="Ir para o painel" onClick={() => setAberto(false)}>
-            <Marca />
+            <Marca altura={42} nome={false} />
           </Link>
           <button
             type="button"

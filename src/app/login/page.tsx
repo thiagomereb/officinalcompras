@@ -12,8 +12,8 @@ export default async function LoginPage({
   return (
     <div className="flex min-h-dvh items-center justify-center px-4 py-12">
       <div className="w-full max-w-[360px]">
-        <div className="mb-6 flex justify-center">
-          <Marca />
+        <div className="mb-8 flex justify-center">
+          <Marca altura={64} />
         </div>
 
         <form action={login} className="painel space-y-5 p-6">
