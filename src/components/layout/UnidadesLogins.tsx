@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react'
 import { UNIDADES_FARMACIA } from '@/lib/unidades-farmacia'
 import type { Falha } from '@/lib/acoes'
 
-type Login = { user_id: string; email: string | null; unidade: string | null }
+type Login = { user_id: string; email: string | null; unidade: string | null; admin?: boolean }
 
 interface Props {
   logins: Login[]
@@ -32,9 +32,12 @@ export function UnidadesLogins({ logins, definir }: Props) {
       <ul>
         {logins.map((l) => (
           <li key={l.user_id} className="flex flex-wrap items-center justify-between gap-3 border-b border-linha-2 px-5 py-3 last:border-0">
-            <label htmlFor={`unidade-${l.user_id}`} className="min-w-0 truncate text-[13.5px]">
-              {l.email ?? 'login sem e-mail'}
-            </label>
+            <span className="flex min-w-0 items-center gap-2">
+              <label htmlFor={`unidade-${l.user_id}`} className="min-w-0 truncate text-[13.5px]">
+                {l.email ?? 'login sem e-mail'}
+              </label>
+              {l.admin && <span className="selo h-5 shrink-0 px-1.5 text-[11px]">administrador</span>}
+            </span>
             <span className="flex items-center gap-2">
               {salvando === l.user_id && <span className="girador text-ardosia" aria-label="Salvando" />}
               <select
@@ -42,7 +45,7 @@ export function UnidadesLogins({ logins, definir }: Props) {
                 value={l.unidade ?? ''}
                 onChange={(e) => alterar(l.user_id, e.target.value)}
                 disabled={salvando === l.user_id}
-                className="campo campo-sm w-48"
+                className="campo campo-sm w-56"
               >
                 <option value="">Sem unidade (vê as duas)</option>
                 {UNIDADES_FARMACIA.map((u) => (

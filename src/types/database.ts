@@ -652,18 +652,21 @@ export type Database = {
       }
       usuarios_unidade: {
         Row: {
+          admin: boolean
           email: string | null
           unidade: string | null
           updated_at: string
           user_id: string
         }
         Insert: {
+          admin?: boolean
           email?: string | null
           unidade?: string | null
           updated_at?: string
           user_id: string
         }
         Update: {
+          admin?: boolean
           email?: string | null
           unidade?: string | null
           updated_at?: string
@@ -723,6 +726,7 @@ export type Database = {
     Functions: {
       aprender_sinonimos: { Args: { p_pares: Json }; Returns: number }
       unidade_farmacia: { Args: { p: string }; Returns: string }
+      login_admin: { Args: never; Returns: boolean }
       aprovar_mapa: {
         Args: {
           p_comparacao: Json
