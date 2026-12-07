@@ -134,6 +134,18 @@ export default async function CotacaoPropriaPage({
   }))
   // O mapa mais recente que não foi cancelado
   const mapa = mapas?.[0]
+  // O que o comprador escolheu nele (rascunho salvo ou aprovado), por insumo:
+  // pinta de amarelo a linha do produto
+  const { data: escolhasRows } = mapa
+    ? await supabase
+        .from('mapa_cotacao_itens')
+        .select('insumo_id, cotacao_item_id')
+        .eq('mapa_id', mapa.id)
+        .not('cotacao_item_id', 'is', null)
+    : { data: null }
+  const escolhasMapa: Record<string, string> = Object.fromEntries(
+    (escolhasRows ?? []).map((e) => [e.insumo_id, e.cotacao_item_id!]),
+  )
   // Mapa aprovado é o registro da compra: a lista de produtos não muda mais
   const fechada = !!mapas?.some((m) => m.status === 'aprovado' || m.status === 'exportado')
   const comOferta = new Set(ofertas.map((o) => o.pedidoId)).size
@@ -265,6 +277,7 @@ export default async function CotacaoPropriaPage({
         cotacaoPropriaId={id}
         produtos={produtos}
         ofertas={ofertas}
+        escolhasMapa={escolhasMapa}
         fornecedores={fornecedoresDaCotacao}
         incluir={
           <IncluirProduto

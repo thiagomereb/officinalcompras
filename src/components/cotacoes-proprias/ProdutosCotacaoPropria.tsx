@@ -33,6 +33,8 @@ interface Props {
   cotacaoPropriaId: string
   produtos: ProdutoPedido[]
   ofertas: OfertaProduto[]
+  // Escolha do comprador no mapa da cotação, por insumo: item de orçamento escolhido
+  escolhasMapa?: Record<string, string>
   fornecedores: FornecedorDaCotacao[]
   // Botão de incluir produto, no topo do painel
   incluir?: React.ReactNode
@@ -123,6 +125,7 @@ export function ProdutosCotacaoPropria({
   cotacaoPropriaId,
   produtos,
   ofertas,
+  escolhasMapa = {},
   fornecedores,
   incluir,
   remover,
@@ -176,6 +179,20 @@ export function ProdutosCotacaoPropria({
     : produtos.filter((p) => resumos.get(p.id)!.ofertas.some((o) => o.fornecedorId === fornecedor)).length
   const valorFornecedor = linhasFornecedor.reduce((s, l) => s + (l.melhor.valorPedido ?? 0), 0)
   const menorEmQuantos = linhasFornecedor.filter((l) => l.menorPreco).length
+
+  // Cor da linha inteira: amarelo escolhido no mapa, cinza com orçamento e
+  // ainda sem escolha, branco sem nenhum orçamento
+  const corTodos = (p: ProdutoPedido, qf: number) =>
+    escolhasMapa[p.insumo_id] ? 'linha-no-mapa' : qf > 0 ? 'linha-com-oferta' : 'text-ardosia'
+  // Na visão de um fornecedor, amarelo só se a escolha do mapa é com ele
+  const corFornecedor = (p: ProdutoPedido) => {
+    const escolhido = escolhasMapa[p.insumo_id]
+    const comEle = escolhido && resumos.get(p.id)!.ofertas.some((o) => o.itemId === escolhido && o.fornecedorId === fornecedor)
+    return comEle ? 'linha-no-mapa' : 'linha-com-oferta'
+  }
+  const amostra = (cor: string) => (
+    <span className={`inline-block h-3 w-3 shrink-0 rounded-[3px] border border-linha ${cor}`} aria-hidden="true" />
+  )
 
   const vazio = (texto: string) => <p className="px-5 py-8 text-center text-[13.5px] text-ardosia">{texto}</p>
 
@@ -247,11 +264,29 @@ export function ProdutosCotacaoPropria({
         </div>
       </div>
 
-      <p className="border-b border-linha-2 px-5 py-2 text-[12px] text-ardosia">
-        <span className="leitura font-medium text-grafite">QF</span> fornecedores que cotaram o produto ·{' '}
-        <span className="leitura font-medium text-grafite">ME</span> menor preço por g/mL entre os orçamentos · valores
-        calculados pela quantidade pedida
-      </p>
+      <div className="space-y-1 border-b border-linha-2 px-5 py-2 text-[12px] text-ardosia">
+        <p>
+          <span className="leitura font-medium text-grafite">QF</span> fornecedores que cotaram o produto ·{' '}
+          <span className="leitura font-medium text-grafite">ME</span> menor preço por g/mL entre os orçamentos · valores
+          calculados pela quantidade pedida
+        </p>
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="inline-flex items-center gap-1.5">
+            {amostra('bg-marca-veu')}
+            {todosOsFornecedores ? 'escolhido no mapa' : 'escolhido no mapa com este fornecedor'}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            {amostra('bg-nevoa')}
+            {todosOsFornecedores ? 'com orçamento, sem escolha no mapa' : 'não escolhido com ele'}
+          </span>
+          {todosOsFornecedores && (
+            <span className="inline-flex items-center gap-1.5">
+              {amostra('bg-papel')}
+              sem orçamento
+            </span>
+          )}
+        </p>
+      </div>
 
       {todosOsFornecedores ? (
         linhasTodos.length === 0 ? (
@@ -277,7 +312,7 @@ export function ProdutosCotacaoPropria({
                   const r = resumos.get(p.id)!
                   const nomesMenor = [...new Set(r.ofertas.filter((o) => r.fornecedoresMenor.has(o.fornecedorId)).map((o) => o.fornecedor))]
                   return (
-                    <tr key={p.id} className={r.qf === 0 ? 'text-ardosia' : undefined}>
+                    <tr key={p.id} className={corTodos(p, r.qf)}>
                       <td className={`num leitura ${r.qf === 0 ? 'text-ardosia-2' : 'font-medium'}`}>{r.qf}</td>
                       <td>
                         <NomeProduto
@@ -350,7 +385,7 @@ export function ProdutosCotacaoPropria({
             </thead>
             <tbody>
               {linhasFornecedor.map(({ p, melhor, outras, menorPreco }) => (
-                <tr key={p.id}>
+                <tr key={p.id} className={corFornecedor(p)}>
                   <td>
                     <NomeProduto
                       p={p}

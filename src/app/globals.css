@@ -25,6 +25,8 @@
   --color-salvia-veu: #e2eee7;
   --color-oxido: #a63a2b;
   --color-oxido-veu: #f7e4e0;
+  /* Amarelo da logo, clareado: fundo da linha do produto escolhido no mapa */
+  --color-marca-veu: #f7f5c0;
 }
 
 @theme inline {
@@ -361,6 +363,25 @@
 
   .tabela tbody tr.escolhido td:first-child {
     box-shadow: inset 3px 0 0 var(--color-ambar);
+  }
+
+  /* Situação de cada produto na cotação própria, na linha inteira (como as
+     cores da tela de cotação do ERP): amarelo escolhido no mapa, cinza com
+     orçamento e ainda sem escolha, branco sem nenhum orçamento */
+  .tabela tbody tr.linha-no-mapa {
+    background: var(--color-marca-veu);
+  }
+
+  .tabela tbody tr.linha-no-mapa:hover {
+    background: #f0eda8;
+  }
+
+  .tabela tbody tr.linha-com-oferta {
+    background: var(--color-nevoa);
+  }
+
+  .tabela tbody tr.linha-com-oferta:hover {
+    background: var(--color-nevoa-2);
   }
 
   /* ── Selos (status) ─────────────────────────────────────────────────── */

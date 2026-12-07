@@ -7,6 +7,7 @@ import type { CandidatoItem, GrupoInsumo } from '@/lib/comparacao'
 import type { salvarSelecoes, aprovarMapa, negociarPreco } from '@/app/(dashboard)/mapas/actions'
 import { sugestaoDoGrupo, valorEstimado } from '@/lib/compras'
 import type { QuantidadePedida, UltimaCompra } from '@/lib/mapas'
+import type { ProdutoSemOferta } from '@/lib/mapa-impresso'
 import { UNIDADES_QUANTIDADE, ehUnidadeQuantidade, type UnidadeQuantidade } from '@/lib/unidades'
 import { LeituraPreco } from '@/components/ui/LeituraPreco'
 import { PrecoNegociavel } from '@/components/ui/PrecoNegociavel'
@@ -21,6 +22,8 @@ export type EscolhaSalva = {
 
 interface Props {
   grupos: GrupoInsumo[]
+  // Produtos pedidos que nenhum fornecedor cotou: aparecem na lista, sem oferta
+  semOferta?: ProdutoSemOferta[]
   escolhasSalvas: Record<string, EscolhaSalva>
   // Quanto a cotação própria pediu de cada insumo: é a quantidade inicial da compra
   quantidadesPedidas?: Record<string, QuantidadePedida>
@@ -40,6 +43,21 @@ interface Props {
 const moeda = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const data = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
 
+const quantidadeBR = (q: number) => q.toLocaleString('pt-BR', { maximumFractionDigits: 4 })
+
+// Referência para negociar: preço, fornecedor e data da compra aprovada mais recente
+function UltimaCompraLinha({ ultima }: { ultima: UltimaCompra | undefined }) {
+  if (!ultima) return null
+  return (
+    <p className="mt-0.5 text-[12.5px] text-ardosia">
+      Última compra: <LeituraPreco valor={ultima.preco_base} base={ultima.unidade_base} /> · {ultima.fornecedor_nome} ·{' '}
+      <Link href={`/mapas/${ultima.mapa_id}`} className="underline-offset-2 hover:underline">
+        {data(ultima.aprovado_em)}
+      </Link>
+    </p>
+  )
+}
+
 // Ao escolher uma oferta, a unidade da quantidade começa na da embalagem
 // (kg para "1 kg"), ou na base da grandeza; o comprador troca se quiser
 function unidadePadrao(c: CandidatoItem): UnidadeQuantidade | '' {
@@ -50,6 +68,7 @@ function unidadePadrao(c: CandidatoItem): UnidadeQuantidade | '' {
 
 export function ComparacaoTable({
   grupos,
+  semOferta = [],
   escolhasSalvas,
   quantidadesPedidas = {},
   mapaId,
@@ -165,6 +184,13 @@ export function ComparacaoTable({
   }, 0)
   const temSugestaoPendente = grupos.some((g) => !escolhas[g.insumo_id] && sugestaoDoGrupo(g))
 
+  // Cotados e sem resposta juntos, em ordem alfabética: o produto fica onde o
+  // comprador procura, tenha oferta ou não
+  const lista = [
+    ...grupos.map((grupo) => ({ nome: grupo.insumo_nome, grupo, semResposta: null })),
+    ...semOferta.map((p) => ({ nome: p.nome, grupo: null, semResposta: p })),
+  ].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+
   return (
     <div className="space-y-5">
       {/* Barra fixa no topo enquanto rola a lista de insumos */}
@@ -172,6 +198,12 @@ export function ComparacaoTable({
         <p className="text-[13px] text-ardosia">
           <span className="num font-medium text-grafite">{totalEscolhidos}</span> de{' '}
           <span className="num font-medium text-grafite">{grupos.length}</span> insumos com fornecedor escolhido
+          {semOferta.length > 0 && (
+            <>
+              {' · '}
+              <span className="num font-medium text-grafite">{semOferta.length}</span> sem resposta
+            </>
+          )}
           {totalEstimado > 0 && (
             <>
               {' · '}total <span className="leitura font-medium text-grafite">{moeda(totalEstimado)}</span>
@@ -245,7 +277,36 @@ export function ComparacaoTable({
         </p>
       )}
 
-      {grupos.map((grupo) => {
+      {lista.map(({ grupo, semResposta }) => {
+        if (!grupo) {
+          const p = semResposta!
+          const pedido = p.pedidos
+            .flatMap((q) => (q.quantidade != null ? [`${quantidadeBR(q.quantidade)} ${q.unidade ?? ''}`.trim()] : []))
+            .join(' + ')
+          return (
+            <section key={p.insumo_id} className="painel" aria-labelledby={`insumo-${p.insumo_id}`}>
+              <div className="flex flex-wrap items-center justify-between gap-3 px-[18px] py-3.5">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 id={`insumo-${p.insumo_id}`} className="painel-titulo">
+                      {p.nome}
+                    </h3>
+                    <span className="selo">sem resposta</span>
+                  </div>
+                  <UltimaCompraLinha ultima={ultimasCompras[p.insumo_id]} />
+                </div>
+                <span className="text-[12.5px] text-ardosia">
+                  {pedido && (
+                    <>
+                      Pedido <span className="leitura text-grafite">{pedido}</span> ·{' '}
+                    </>
+                  )}
+                  nenhum fornecedor cotou
+                </span>
+              </div>
+            </section>
+          )
+        }
         const escolhido = candidatoEscolhido(grupo)
         const sugestao = sugestaoDoGrupo(grupo)
         const duplicata = duplicatasInfo?.[grupo.insumo_id]
@@ -272,15 +333,7 @@ export function ComparacaoTable({
                     ))}
                   {congelado && !escolhido && <span className="selo">não comprado</span>}
                 </div>
-                {ultima && (
-                  <p className="mt-0.5 text-[12.5px] text-ardosia">
-                    Última compra: <LeituraPreco valor={ultima.preco_base} base={ultima.unidade_base} /> ·{' '}
-                    {ultima.fornecedor_nome} ·{' '}
-                    <Link href={`/mapas/${ultima.mapa_id}`} className="underline-offset-2 hover:underline">
-                      {data(ultima.aprovado_em)}
-                    </Link>
-                  </p>
-                )}
+                <UltimaCompraLinha ultima={ultima} />
               </div>
               <span className="text-[12.5px] text-ardosia">{grupo.candidatos.length} oferta(s)</span>
             </div>

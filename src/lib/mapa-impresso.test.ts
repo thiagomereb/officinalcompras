@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CandidatoItem, GrupoInsumo } from './comparacao'
-import { montarMapaImpresso, type EscolhaImpressa, type PedidoMapa } from './mapa-impresso'
+import { montarMapaImpresso, produtosSemOferta, type EscolhaImpressa, type PedidoMapa } from './mapa-impresso'
 
 const candidato = (over: Partial<CandidatoItem>): CandidatoItem => ({
   cotacao_item_id: 'x',
@@ -88,5 +88,34 @@ describe('montarMapaImpresso', () => {
       ['1006750', 'SILICONE DC 2010'],
       [null, 'ACIDO BORICO'],
     ])
+  })
+})
+
+describe('produtosSemOferta', () => {
+  it('lista o que nenhum orçamento cotou, um por insumo, com o nome do cadastro', () => {
+    const r = produtosSemOferta(
+      [
+        ...pedidos,
+        { codigo: '1006750', nome: 'SILICONE DC 2010', quantidade: 50, unidade: 'g', insumo_id: 'silicone' },
+        { codigo: '1000500', nome: 'ZINCO QUELADO 20%', quantidade: 1, unidade: 'kg', insumo_id: 'zinco', insumo_nome: 'ZINCO QUELADO' },
+      ],
+      grupos,
+    )
+    expect(r).toEqual([
+      {
+        insumo_id: 'silicone',
+        nome: 'SILICONE DC 2010',
+        codigo: '1006750',
+        pedidos: [
+          { quantidade: 100, unidade: 'g' },
+          { quantidade: 50, unidade: 'g' },
+        ],
+      },
+      { insumo_id: 'zinco', nome: 'ZINCO QUELADO', codigo: '1000500', pedidos: [{ quantidade: 1, unidade: 'kg' }] },
+    ])
+  })
+
+  it('sem pedidos (mapa sem cotação própria) não lista nada', () => {
+    expect(produtosSemOferta([], grupos)).toEqual([])
   })
 })

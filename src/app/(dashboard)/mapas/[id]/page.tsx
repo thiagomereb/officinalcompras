@@ -4,7 +4,8 @@ import { createClient } from '@/lib/supabase/server'
 import type { GrupoInsumo } from '@/lib/comparacao'
 import { carregarGruposMapa, carregarUltimasCompras, orcamentosDoMapa, quantidadesPedidas, type UltimaCompra } from '@/lib/mapas'
 import { ehComparacaoCongelada } from '@/lib/compras'
-import { emLotes } from '@/lib/supabase/consultas'
+import { buscarTodos, emLotes } from '@/lib/supabase/consultas'
+import { produtosSemOferta } from '@/lib/mapa-impresso'
 import { ComparacaoTable, type EscolhaSalva } from '@/components/mapas/ComparacaoTable'
 import { salvarSelecoes, aprovarMapa, cancelarMapa, excluirMapa, negociarPreco } from '../actions'
 import { ExcluirMapaButton } from './ExcluirMapaButton'
@@ -71,20 +72,38 @@ export default async function MapaPage({ params }: { params: Promise<{ id: strin
 
   // Aprovado: desenha a comparação como estava na aprovação. Rascunho (ou
   // aprovado antes do registro congelado existir): calcula com os dados atuais.
-  const [grupos, { data: escolhasRows }, pedidas] = await Promise.all([
+  const [grupos, { data: escolhasRows }, pedidas, pedidos] = await Promise.all([
     congelada && !rascunho ? Promise.resolve(congelada.grupos) : carregarGruposMapa(supabase, orcamentos),
     supabase
       .from('mapa_cotacao_itens')
       .select('insumo_id, cotacao_item_id, quantidade, quantidade_unidade')
       .eq('mapa_id', id),
     rascunho ? quantidadesPedidas(supabase, mapa.cotacao_propria_id) : Promise.resolve({}),
+    // Os produtos pedidos, para mostrar também os que nenhum fornecedor cotou
+    mapa.cotacao_propria_id
+      ? buscarTodos((de, ate) =>
+          supabase
+            .from('cotacao_propria_itens')
+            .select('codigo, nome, quantidade, unidade, insumo_id, insumos(nome_padrao)')
+            .eq('cotacao_propria_id', mapa.cotacao_propria_id!)
+            .order('ordem')
+            .range(de, ate),
+        )
+      : Promise.resolve([]),
   ])
 
+  const semOferta = produtosSemOferta(
+    pedidos.map(({ insumos, ...p }) => ({ ...p, insumo_nome: insumos?.nome_padrao ?? null })),
+    grupos,
+  )
   const insumoIds = grupos.map((g) => g.insumo_id)
   const [sinonimos, ultimasCompras] = await Promise.all([
     emLotes(insumoIds, (lote) => supabase.from('insumo_sinonimos').select('insumo_id, sinonimo').in('insumo_id', lote)),
     // Referência de preço só serve enquanto o comprador decide
-    rascunho ? carregarUltimasCompras(supabase, insumoIds) : Promise.resolve({} as Record<string, UltimaCompra>),
+    // (também a dos produtos sem resposta: diz a quem já se comprou)
+    rascunho
+      ? carregarUltimasCompras(supabase, [...insumoIds, ...semOferta.map((p) => p.insumo_id)])
+      : Promise.resolve({} as Record<string, UltimaCompra>),
   ])
 
   const escolhasSalvas: Record<string, EscolhaSalva> = {}
@@ -110,7 +129,8 @@ export default async function MapaPage({ params }: { params: Promise<{ id: strin
         descricao={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>
-              {grupos.length} insumo(s) · {orcamentos.length} orçamento(s)
+              {grupos.length} insumo(s) cotado(s)
+              {semOferta.length > 0 && ` · ${semOferta.length} sem resposta`} · {orcamentos.length} orçamento(s)
             </span>
             <span className={`selo ${status.cls}`}>{status.label}</span>
           </span>
@@ -159,7 +179,7 @@ export default async function MapaPage({ params }: { params: Promise<{ id: strin
         </p>
       )}
 
-      {grupos.length === 0 ? (
+      {grupos.length === 0 && semOferta.length === 0 ? (
         <Vazio
           icone={GitCompare}
           titulo="Nenhum item vinculado nas cotações deste mapa"
@@ -170,6 +190,7 @@ export default async function MapaPage({ params }: { params: Promise<{ id: strin
           // Remonta ao aprovar/cancelar: o estado de edição não vale para o modo leitura
           key={mapa.status}
           grupos={grupos}
+          semOferta={semOferta}
           escolhasSalvas={escolhasSalvas}
           quantidadesPedidas={pedidas}
           mapaId={id}

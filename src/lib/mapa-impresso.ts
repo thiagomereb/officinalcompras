@@ -122,3 +122,30 @@ export function montarMapaImpresso({
 
   return { fornecedores, linhas }
 }
+
+export type ProdutoSemOferta = {
+  insumo_id: string
+  nome: string
+  codigo: string | null
+  // Cada linha da cotação própria com este insumo (a cotação não soma linhas repetidas)
+  pedidos: { quantidade: number | null; unidade: string | null }[]
+}
+
+// Produtos pedidos que nenhum orçamento do mapa cotou, um por insumo (como os
+// grupos do mapa), na ordem da cotação própria. O nome é o do cadastro de
+// insumos, o mesmo dos grupos, para os dois entrarem juntos na ordem alfabética.
+export function produtosSemOferta(
+  pedidos: (PedidoMapa & { insumo_nome?: string | null })[],
+  grupos: GrupoInsumo[],
+): ProdutoSemOferta[] {
+  const cotados = new Set(grupos.map((g) => g.insumo_id))
+  const porInsumo = new Map<string, ProdutoSemOferta>()
+  for (const p of pedidos) {
+    if (cotados.has(p.insumo_id)) continue
+    const pedido = { quantidade: p.quantidade, unidade: p.unidade }
+    const atual = porInsumo.get(p.insumo_id)
+    if (atual) atual.pedidos.push(pedido)
+    else porInsumo.set(p.insumo_id, { insumo_id: p.insumo_id, nome: p.insumo_nome ?? p.nome, codigo: p.codigo, pedidos: [pedido] })
+  }
+  return [...porInsumo.values()]
+}
