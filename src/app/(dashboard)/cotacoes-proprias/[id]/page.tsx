@@ -15,6 +15,8 @@ import type { OfertaProduto } from '@/lib/ofertas-cotacao'
 import { AdicionarOrcamento } from '@/components/cotacoes-proprias/AdicionarOrcamento'
 import { IncluirProduto } from '@/components/cotacoes-proprias/IncluirProduto'
 import { incluidoAMao } from '@/lib/pedidos'
+import { ehUrgente } from '@/lib/cotacao-propria'
+import { comIpi } from '@/lib/comparacao'
 import { ExcluirCotacaoPropriaButton } from './ExcluirCotacaoPropriaButton'
 import {
   alterarQuantidadePedida,
@@ -48,7 +50,7 @@ export default async function CotacaoPropriaPage({
     buscarTodos((de, ate) =>
       supabase
         .from('cotacao_propria_itens')
-        .select('id, codigo, ean, nome, teor, quantidade, unidade, insumo_id, created_at, insumos(created_at, nome_padrao)')
+        .select('id, codigo, ean, nome, teor, quantidade, unidade, insumo_id, observacao, created_at, insumos(created_at, nome_padrao)')
         .eq('cotacao_propria_id', id)
         .order('ordem')
         .range(de, ate),
@@ -78,7 +80,7 @@ export default async function CotacaoPropriaPage({
     ? await buscarTodos((de, ate) =>
         supabase
           .from('cotacao_itens')
-          .select('id, cotacao_id, cotacao_propria_item_id, preco_unitario, preco_negociado, quantidade_minima, quantidade, unidade, validade, vinculo_origem')
+          .select('id, cotacao_id, cotacao_propria_item_id, preco_unitario, preco_negociado, ipi, quantidade_minima, quantidade, unidade, validade, vinculo_origem')
           .in('cotacao_id', [...orcamentoPorId.keys()])
           .not('cotacao_propria_item_id', 'is', null)
           .order('id')
@@ -93,8 +95,10 @@ export default async function CotacaoPropriaPage({
       orcamentoId: i.cotacao_id,
       fornecedorId: o.fornecedor_id,
       fornecedor: nomeFornecedor(o.fornecedores),
-      // O negociado pelo comprador no mapa vale no lugar do preço do orçamento
-      precoEmbalagem: i.preco_negociado ?? i.preco_unitario,
+      // O negociado pelo comprador no mapa vale no lugar do preço do orçamento,
+      // e o IPI do orçamento entra no preço final
+      precoEmbalagem: comIpi(i.preco_negociado ?? i.preco_unitario, i.ipi),
+      ipi: i.ipi,
       embalagem: i.quantidade_minima,
       unidade: i.unidade,
       embalagens: i.quantidade,
@@ -131,6 +135,7 @@ export default async function CotacaoPropriaPage({
     insumo_nome: insumos?.nome_padrao ?? p.nome,
     novo_no_cadastro: !!insumos?.created_at && new Date(insumos.created_at).getTime() === criadoEm,
     incluido_a_mao: incluidoAMao(created_at, cotacao.created_at),
+    urgente: ehUrgente(p.observacao),
   }))
   // O mapa mais recente que não foi cancelado
   const mapa = mapas?.[0]

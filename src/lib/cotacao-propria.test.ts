@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   concluirCotacaoPropria,
   conferirLeituraIa,
+  ehUrgente,
   lerCotacaoPropria,
   lerLinhasCotacaoPropria,
   linhasDaPagina,
@@ -239,5 +240,14 @@ describe('linhasDaPagina', () => {
         { str: '1004426 - 3 INDOL CARBINOL [100.0000 %]', x: 111.8, y: 414.8 },
       ]),
     ).toEqual(['COTAÇÃO: 261100007', '0000001004426 1004426 - 3 INDOL CARBINOL [100.0000 %] 12,0920 g'])
+  })
+})
+
+describe('ehUrgente', () => {
+  it('reconhece URGENTE na observação do relatório', () => {
+    expect(ehUrgente('URGENTE')).toBe(true)
+    expect(ehUrgente('urgente - cliente aguardando')).toBe(true)
+    expect(ehUrgente('AGUARDAR')).toBe(false)
+    expect(ehUrgente(null)).toBe(false)
   })
 })

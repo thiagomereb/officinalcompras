@@ -23,6 +23,10 @@ export type ProdutoPedido = {
   novo_no_cadastro: boolean
   // Não veio no PDF: o comprador incluiu depois
   incluido_a_mao: boolean
+  // Coluna OBSERVAÇÃO do relatório do ERP, como veio
+  observacao: string | null
+  // A observação marca URGENTE
+  urgente: boolean
 }
 
 export type FornecedorDaCotacao = { id: string; nome: string }
@@ -48,7 +52,7 @@ interface Props {
   unidadeCotacao?: string | null
 }
 
-type Situacao = 'todos' | 'com' | 'sem'
+type Situacao = 'todos' | 'com' | 'sem' | 'urgentes'
 
 const TODOS = 'todos'
 const quantidadeBR = (q: number) => q.toLocaleString('pt-BR', { maximumFractionDigits: 4 })
@@ -101,6 +105,17 @@ function NomeProduto({
             novo no cadastro
           </span>
         )}
+        {p.urgente ? (
+          <span className="selo selo-alerta h-5 px-1.5 text-[11px]" title={`Observação no ERP: ${p.observacao}`}>
+            urgente
+          </span>
+        ) : (
+          p.observacao && (
+            <span className="selo h-5 px-1.5 text-[11px]" title="Observação no ERP">
+              {p.observacao}
+            </span>
+          )
+        )}
         {p.incluido_a_mao && (
           <span className="selo h-5 px-1.5 text-[11px]" title="Não veio no PDF da cotação: foi incluído depois">
             incluído à mão
@@ -152,9 +167,12 @@ export function ProdutosCotacaoPropria({
   const todosOsFornecedores = fornecedor === TODOS
 
   // "Todos": o pedido inteiro, com QF e o menor preço de cada produto
+  const urgentes = produtos.filter((p) => p.urgente).length
   const linhasTodos = produtos.filter((p) => {
     const qf = resumos.get(p.id)!.qf
-    return casaBusca(p) && (situacao === 'todos' || (situacao === 'com' ? qf > 0 : qf === 0))
+    const naSituacao =
+      situacao === 'todos' || (situacao === 'urgentes' ? p.urgente : situacao === 'com' ? qf > 0 : qf === 0)
+    return casaBusca(p) && naSituacao
   })
   const valorPeloMenor = produtos.reduce((s, p) => s + (resumos.get(p.id)!.menor?.valorPedido ?? 0), 0)
 
@@ -180,15 +198,22 @@ export function ProdutosCotacaoPropria({
   const valorFornecedor = linhasFornecedor.reduce((s, l) => s + (l.melhor.valorPedido ?? 0), 0)
   const menorEmQuantos = linhasFornecedor.filter((l) => l.menorPreco).length
 
-  // Cor da linha inteira: amarelo escolhido no mapa, cinza com orçamento e
-  // ainda sem escolha, branco sem nenhum orçamento
+  // Cor da linha inteira: amarelo escolhido no mapa; vermelho urgente ainda
+  // sem escolha (escolhido, fica amarelo e o selo "urgente" continua); cinza
+  // com orçamento e ainda sem escolha; branco sem nenhum orçamento
   const corTodos = (p: ProdutoPedido, qf: number) =>
-    escolhasMapa[p.insumo_id] ? 'linha-no-mapa' : qf > 0 ? 'linha-com-oferta' : 'text-ardosia'
+    escolhasMapa[p.insumo_id]
+      ? 'linha-no-mapa'
+      : p.urgente
+        ? 'linha-urgente'
+        : qf > 0
+          ? 'linha-com-oferta'
+          : 'text-ardosia'
   // Na visão de um fornecedor, amarelo só se a escolha do mapa é com ele
   const corFornecedor = (p: ProdutoPedido) => {
     const escolhido = escolhasMapa[p.insumo_id]
     const comEle = escolhido && resumos.get(p.id)!.ofertas.some((o) => o.itemId === escolhido && o.fornecedorId === fornecedor)
-    return comEle ? 'linha-no-mapa' : 'linha-com-oferta'
+    return comEle ? 'linha-no-mapa' : p.urgente && !escolhido ? 'linha-urgente' : 'linha-com-oferta'
   }
   const amostra = (cor: string) => (
     <span className={`inline-block h-3 w-3 shrink-0 rounded-[3px] border border-linha ${cor}`} aria-hidden="true" />
@@ -234,8 +259,11 @@ export function ProdutosCotacaoPropria({
                   ['todos', 'Todos', produtos.length],
                   ['com', 'Com cotação', comCotacao],
                   ['sem', 'Sem cotação', produtos.length - comCotacao],
+                  ['urgentes', 'Urgentes', urgentes],
                 ] as const
-              ).map(([id, label, n]) => (
+              )
+                .filter(([id, , n]) => id !== 'urgentes' || n > 0)
+                .map(([id, label, n]) => (
                 <button
                   key={id}
                   role="tab"
@@ -275,6 +303,12 @@ export function ProdutosCotacaoPropria({
             {amostra('bg-marca-veu')}
             {todosOsFornecedores ? 'escolhido no mapa' : 'escolhido no mapa com este fornecedor'}
           </span>
+          {urgentes > 0 && (
+            <span className="inline-flex items-center gap-1.5">
+              {amostra('bg-oxido-veu')}
+              urgente, ainda sem escolha no mapa
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5">
             {amostra('bg-nevoa')}
             {todosOsFornecedores ? 'com orçamento, sem escolha no mapa' : 'não escolhido com ele'}
@@ -417,6 +451,7 @@ export function ProdutosCotacaoPropria({
                       {melhor.embalagem != null ? `${quantidadeBR(melhor.embalagem)} ` : ''}
                       {melhor.unidade ?? ''}
                       {melhor.validade && ` · val. ${data(melhor.validade)}`}
+                      {melhor.ipi ? ` · c/ IPI ${melhor.ipi.toLocaleString('pt-BR')}%` : ''}
                     </div>
                     {outras > 0 && <div className="text-[11px] text-ardosia-2">+{outras} embalagem(ns)</div>}
                   </td>

@@ -47,6 +47,8 @@ function itensValidos(itens: unknown): ItemCotacaoPropria[] | Falha {
     const ean = i.ean == null ? null : texto(i.ean, 14)
     const teor = i.teor == null ? null : Number(i.teor)
     const quantidade = Number(i.quantidade)
+    // Coluna OBSERVAÇÃO do relatório (ex.: "URGENTE")
+    const observacao = i.observacao == null ? null : texto(i.observacao, 60) || null
 
     if (!codigo || !/^\d+$/.test(codigo) || !nome || !unidade) return { erro: 'Produto inválido na cotação.' }
     // O relatório traz EAN com letras em alguns produtos ("G60CS000354I")
@@ -54,7 +56,7 @@ function itensValidos(itens: unknown): ItemCotacaoPropria[] | Falha {
     if (teor != null && !(teor >= 0 && teor <= 100)) return { erro: `Teor inválido no produto ${codigo}.` }
     if (!Number.isFinite(quantidade) || quantidade < 0) return { erro: `Quantidade inválida no produto ${codigo}.` }
 
-    validos.push({ codigo, ean, nome, teor, quantidade, unidade })
+    validos.push({ codigo, ean, nome, teor, quantidade, unidade, observacao })
   }
   return validos
 }

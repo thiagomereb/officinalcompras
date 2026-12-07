@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compararOfertas, agruparPorInsumo, type OfertaCotacao } from './comparacao'
+import { comIpi, compararOfertas, agruparPorInsumo, type OfertaCotacao } from './comparacao'
 
 function oferta(over: Partial<OfertaCotacao> & Pick<OfertaCotacao, 'cotacao_item_id' | 'insumo_id'>): OfertaCotacao {
   return {
@@ -20,7 +20,31 @@ function oferta(over: Partial<OfertaCotacao> & Pick<OfertaCotacao, 'cotacao_item
   }
 }
 
+describe('comIpi', () => {
+  it('soma o IPI em % ao preço; sem IPI o preço fica igual', () => {
+    expect(comIpi(100, 5)).toBeCloseTo(105)
+    expect(comIpi(8.5, 3.25)).toBeCloseTo(8.77625)
+    expect(comIpi(100, 0)).toBe(100)
+    expect(comIpi(100, null)).toBe(100)
+  })
+})
+
 describe('compararOfertas', () => {
+  it('o IPI entra no preço por unidade base e pode mudar quem é o mais barato', () => {
+    // A: R$10 o pacote de 100 g com 10% de IPI (R$0,11/g); B: R$10,50 sem IPI (R$0,105/g)
+    const grupos = agruparPorInsumo(
+      compararOfertas([
+        oferta({ cotacao_item_id: 'a', insumo_id: 'x', preco_unitario: 10, quantidade_minima: 100, ipi: 10 }),
+        oferta({ cotacao_item_id: 'b', insumo_id: 'x', preco_unitario: 10.5, quantidade_minima: 100 }),
+      ]),
+    )
+    const [primeiro, segundo] = grupos[0].candidatos
+    expect(primeiro.cotacao_item_id).toBe('b')
+    expect(segundo.preco_base).toBeCloseTo(0.11)
+    // O preço da embalagem continua sem o IPI (é o que se negocia)
+    expect(segundo.preco_unitario).toBe(10)
+  })
+
   it('converte o preço para a unidade base', () => {
     // 1 kg a R$100 (R$0,10/g) e 100 g a R$15 (R$0,15/g)
     const [kg, g] = compararOfertas([

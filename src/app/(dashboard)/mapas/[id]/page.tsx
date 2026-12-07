@@ -6,6 +6,7 @@ import { carregarGruposMapa, carregarUltimasCompras, orcamentosDoMapa, quantidad
 import { ehComparacaoCongelada } from '@/lib/compras'
 import { buscarTodos, emLotes } from '@/lib/supabase/consultas'
 import { produtosSemOferta } from '@/lib/mapa-impresso'
+import { ehUrgente } from '@/lib/cotacao-propria'
 import { ComparacaoTable, type EscolhaSalva } from '@/components/mapas/ComparacaoTable'
 import { salvarSelecoes, aprovarMapa, cancelarMapa, excluirMapa, negociarPreco } from '../actions'
 import { ExcluirMapaButton } from './ExcluirMapaButton'
@@ -84,7 +85,7 @@ export default async function MapaPage({ params }: { params: Promise<{ id: strin
       ? buscarTodos((de, ate) =>
           supabase
             .from('cotacao_propria_itens')
-            .select('codigo, nome, quantidade, unidade, insumo_id, insumos(nome_padrao)')
+            .select('codigo, nome, quantidade, unidade, insumo_id, observacao, insumos(nome_padrao)')
             .eq('cotacao_propria_id', mapa.cotacao_propria_id!)
             .order('ordem')
             .range(de, ate),
@@ -96,6 +97,7 @@ export default async function MapaPage({ params }: { params: Promise<{ id: strin
     pedidos.map(({ insumos, ...p }) => ({ ...p, insumo_nome: insumos?.nome_padrao ?? null })),
     grupos,
   )
+  const urgentes = [...new Set(pedidos.filter((p) => ehUrgente(p.observacao)).map((p) => p.insumo_id))]
   const insumoIds = grupos.map((g) => g.insumo_id)
   const [sinonimos, ultimasCompras] = await Promise.all([
     emLotes(insumoIds, (lote) => supabase.from('insumo_sinonimos').select('insumo_id, sinonimo').in('insumo_id', lote)),
@@ -191,6 +193,7 @@ export default async function MapaPage({ params }: { params: Promise<{ id: strin
           key={mapa.status}
           grupos={grupos}
           semOferta={semOferta}
+          urgentes={urgentes}
           escolhasSalvas={escolhasSalvas}
           quantidadesPedidas={pedidas}
           mapaId={id}

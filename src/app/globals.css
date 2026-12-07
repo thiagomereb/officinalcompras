@@ -367,7 +367,8 @@
 
   /* Situação de cada produto na cotação própria, na linha inteira (como as
      cores da tela de cotação do ERP): amarelo escolhido no mapa, cinza com
-     orçamento e ainda sem escolha, branco sem nenhum orçamento */
+     orçamento e ainda sem escolha, branco sem nenhum orçamento; vermelho
+     (abaixo) urgente ainda sem escolha */
   .tabela tbody tr.linha-no-mapa {
     background: var(--color-marca-veu);
   }
@@ -382,6 +383,15 @@
 
   .tabela tbody tr.linha-com-oferta:hover {
     background: var(--color-nevoa-2);
+  }
+
+  /* Urgente (OBSERVAÇÃO do ERP) ainda sem escolha no mapa: o óxido de atenção */
+  .tabela tbody tr.linha-urgente {
+    background: var(--color-oxido-veu);
+  }
+
+  .tabela tbody tr.linha-urgente:hover {
+    background: #f2d6d0;
   }
 
   /* ── Selos (status) ─────────────────────────────────────────────────── */

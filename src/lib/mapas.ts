@@ -69,7 +69,7 @@ export async function carregarGruposMapa(
     buscarTodos((de, ate) =>
       supabase
         .from('cotacao_itens')
-        .select('id, cotacao_id, insumo_id, preco_unitario, preco_negociado, unidade, quantidade_minima, lote, validade, insumos(nome_padrao)')
+        .select('id, cotacao_id, insumo_id, preco_unitario, preco_negociado, ipi, unidade, quantidade_minima, lote, validade, insumos(nome_padrao)')
         .in('cotacao_id', cotacoesIds)
         .not('insumo_id', 'is', null)
         .order('id')
@@ -99,6 +99,8 @@ export async function carregarGruposMapa(
         // O negociado pelo comprador vale no lugar do preço do orçamento
         preco_unitario: item.preco_negociado ?? item.preco_unitario,
         preco_original: item.preco_negociado != null ? item.preco_unitario : null,
+        // O IPI entra no preço por unidade base (compararOfertas)
+        ipi: item.ipi,
         unidade: item.unidade,
         quantidade_minima: item.quantidade_minima,
         lote: item.lote,

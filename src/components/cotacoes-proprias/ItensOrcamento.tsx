@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react'
 import { Check, Pencil, Search, Trash2 } from 'lucide-react'
 import { precoPorUnidadeBase } from '@/lib/unidades'
+import { comIpi } from '@/lib/comparacao'
 import { LeituraPreco } from '@/components/ui/LeituraPreco'
 import type {
   alterarVinculoOrcamento,
@@ -49,6 +50,7 @@ interface Props {
 type Filtro = 'todos' | 'conferir' | 'fora'
 
 const data = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR')
+const moeda = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 export function ItensOrcamento({
   itens,
@@ -172,7 +174,9 @@ export function ItensOrcamento({
             </thead>
             <tbody>
               {visiveis.map((i) => {
-                const base = precoPorUnidadeBase(i.preco_negociado ?? i.preco_unitario, i.quantidade_minima, i.unidade)
+                // O IPI do orçamento entra no preço final, como no mapa
+                const precoFinal = comIpi(i.preco_negociado ?? i.preco_unitario, i.ipi)
+                const base = precoPorUnidadeBase(precoFinal, i.quantidade_minima, i.unidade)
                 const emEdicao = editando === i.id
                 // Embalagem, validade, origem e IPI numa linha só, embaixo da descrição
                 const detalhes = [
@@ -250,6 +254,11 @@ export function ItensOrcamento({
                         rotulo={i.descricao}
                         gravar={negociar ? (preco) => negociar(i.id, orcamentoId, cotacaoPropriaId, preco) : undefined}
                       />
+                      {i.ipi ? (
+                        <div className="text-[11.5px] text-ardosia" title="Preço com o IPI: é ele que vale no mapa e no valor do pedido">
+                          c/ IPI: <span className="leitura">{moeda(precoFinal)}</span>
+                        </div>
+                      ) : null}
                     </td>
                     <td className="num whitespace-nowrap">
                       <LeituraPreco valor={base.valor} base={base.base} />

@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { Check, Save, FileDown, ShoppingCart, Wand2 } from 'lucide-react'
-import type { CandidatoItem, GrupoInsumo } from '@/lib/comparacao'
+import { comIpi, type CandidatoItem, type GrupoInsumo } from '@/lib/comparacao'
 import type { salvarSelecoes, aprovarMapa, negociarPreco } from '@/app/(dashboard)/mapas/actions'
 import { sugestaoDoGrupo, valorEstimado } from '@/lib/compras'
 import type { QuantidadePedida, UltimaCompra } from '@/lib/mapas'
@@ -24,6 +24,8 @@ interface Props {
   grupos: GrupoInsumo[]
   // Produtos pedidos que nenhum fornecedor cotou: aparecem na lista, sem oferta
   semOferta?: ProdutoSemOferta[]
+  // Insumos que a cotação própria marca como URGENTE
+  urgentes?: string[]
   escolhasSalvas: Record<string, EscolhaSalva>
   // Quanto a cotação própria pediu de cada insumo: é a quantidade inicial da compra
   quantidadesPedidas?: Record<string, QuantidadePedida>
@@ -69,6 +71,7 @@ function unidadePadrao(c: CandidatoItem): UnidadeQuantidade | '' {
 export function ComparacaoTable({
   grupos,
   semOferta = [],
+  urgentes = [],
   escolhasSalvas,
   quantidadesPedidas = {},
   mapaId,
@@ -190,6 +193,8 @@ export function ComparacaoTable({
     ...grupos.map((grupo) => ({ nome: grupo.insumo_nome, grupo, semResposta: null })),
     ...semOferta.map((p) => ({ nome: p.nome, grupo: null, semResposta: p })),
   ].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+  const urgente = new Set(urgentes)
+  const seloUrgente = <span className="selo selo-alerta">urgente</span>
 
   return (
     <div className="space-y-5">
@@ -291,6 +296,7 @@ export function ComparacaoTable({
                     <h3 id={`insumo-${p.insumo_id}`} className="painel-titulo">
                       {p.nome}
                     </h3>
+                    {urgente.has(p.insumo_id) && seloUrgente}
                     <span className="selo">sem resposta</span>
                   </div>
                   <UltimaCompraLinha ultima={ultimasCompras[p.insumo_id]} />
@@ -323,6 +329,7 @@ export function ComparacaoTable({
                   <h3 id={`insumo-${grupo.insumo_id}`} className="painel-titulo">
                     {grupo.insumo_nome}
                   </h3>
+                  {urgente.has(grupo.insumo_id) && seloUrgente}
                   {duplicata &&
                     (duplicata.eMaisBarato ? (
                       <span className="selo">mais barato que &ldquo;{duplicata.outroNome}&rdquo;, mesmo insumo</span>
@@ -391,6 +398,15 @@ export function ComparacaoTable({
                             rotulo={c.fornecedor_nome}
                             gravar={!congelado && onNegociar ? (preco) => onNegociar(mapaId, c.cotacao_item_id, preco) : undefined}
                           />
+                          {c.ipi ? (
+                            <div
+                              className="text-[11.5px] text-ardosia"
+                              title="Preço com o IPI do orçamento: é ele que entra no preço por unidade base e no valor"
+                            >
+                              c/ IPI {c.ipi.toLocaleString('pt-BR')}%:{' '}
+                              <span className="leitura">{moeda(comIpi(c.preco_unitario, c.ipi))}</span>
+                            </div>
+                          ) : null}
                         </td>
                         <td className="num whitespace-nowrap">
                           <LeituraPreco valor={c.preco_base} base={c.unidade_base} className={isEscolhido ? 'font-medium' : ''} />

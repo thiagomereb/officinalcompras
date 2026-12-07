@@ -10,7 +10,10 @@ export type OfertaProduto = {
   orcamentoId: string
   fornecedorId: string
   fornecedor: string
+  // Preço final da embalagem: o negociado (ou o do orçamento) com o IPI somado
   precoEmbalagem: number
+  // IPI do orçamento, em %, já somado em precoEmbalagem
+  ipi?: number | null
   embalagem: number | null
   unidade: string | null
   embalagens: number | null

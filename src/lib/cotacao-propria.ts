@@ -26,6 +26,11 @@ export type ItemCotacaoPropria = {
   observacao?: string | null
 }
 
+// O relatório marca o produto urgente na coluna OBSERVAÇÃO
+export function ehUrgente(observacao: string | null | undefined): boolean {
+  return !!observacao && /\bURGENTE\b/i.test(observacao)
+}
+
 export type CotacaoPropriaLida = {
   numero: string
   unidade: string | null

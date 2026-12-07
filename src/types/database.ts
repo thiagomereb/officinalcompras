@@ -159,6 +159,7 @@ export type Database = {
           id: string
           insumo_id: string
           nome: string
+          observacao: string | null
           ordem: number
           quantidade: number
           teor: number | null
@@ -172,6 +173,7 @@ export type Database = {
           id?: string
           insumo_id: string
           nome: string
+          observacao?: string | null
           ordem: number
           quantidade: number
           teor?: number | null
@@ -185,6 +187,7 @@ export type Database = {
           id?: string
           insumo_id?: string
           nome?: string
+          observacao?: string | null
           ordem?: number
           quantidade?: number
           teor?: number | null

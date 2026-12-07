@@ -1,5 +1,10 @@
 import { precoPorUnidadeBase } from './unidades'
 
+// Preço com o IPI do orçamento somado (IPI em %, sobre o preço da embalagem)
+export function comIpi(preco: number, ipi: number | null | undefined): number {
+  return ipi && ipi > 0 ? Math.round(preco * (1 + ipi / 100) * 1e6) / 1e6 : preco
+}
+
 export type CandidatoItem = {
   cotacao_item_id: string
   cotacao_id: string
@@ -10,6 +15,9 @@ export type CandidatoItem = {
   preco_unitario: number
   // O preço do orçamento, quando o comprador negociou outro
   preco_original?: number | null
+  // IPI do orçamento, em %. Os dois preços acima são sem ele; o preço por
+  // unidade base já o inclui, e é ele que compara, sugere e soma o valor
+  ipi?: number | null
   unidade: string | null
   quantidade_minima: number | null
   lote: string | null
@@ -62,7 +70,7 @@ export function compararOfertas(ofertas: OfertaCotacao[]): CandidatoItem[] {
 
   const convertidas = new Map<string, CandidatoItem>()
   for (const grupo of porInsumo.values()) {
-    const precos = grupo.map((o) => precoPorUnidadeBase(o.preco_unitario, o.quantidade_minima, o.unidade))
+    const precos = grupo.map((o) => precoPorUnidadeBase(comIpi(o.preco_unitario, o.ipi), o.quantidade_minima, o.unidade))
     const base = baseMaisComum(precos.map((p) => p.base))
     grupo.forEach((o, i) => {
       convertidas.set(o.cotacao_item_id, {
