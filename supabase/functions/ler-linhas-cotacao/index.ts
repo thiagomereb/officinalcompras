@@ -9,15 +9,16 @@ import { createClient } from 'npm:@supabase/supabase-js@2.105.4'
 // (conferirLeituraIa em lib/cotacao-propria.ts): código, quantidade e unidade
 // precisam estar escritos na linha, e o total tem de fechar com o rodapé.
 //
-// Gemini primeiro; se ele falhar (sobrecarga, cota, demora), a OpenAI na mesma
-// chamada, como na leitura de orçamentos.
+// OpenAI primeiro (a IA principal: mais rápida e sem as sobrecargas do Gemini);
+// se ela falhar (sem crédito, sobrecarga, demora), o Gemini na mesma chamada,
+// como na leitura de orçamentos. Com um só dos secrets, só aquela IA.
 
-const MODELO = 'gemini-3.5-flash'
+const GEMINI_MODELO = 'gemini-3.5-flash'
 const OPENAI_MODELO = Deno.env.get('OPENAI_MODEL') || 'gpt-6.2-sol'
 // Poucas linhas por chamada: a resposta vem em segundos. Os limites deixam
 // tempo para a reserva dentro dos 150s do worker.
-const GEMINI_TIMEOUT_MS = 50_000
-const OPENAI_TIMEOUT_MS = 60_000
+const OPENAI_TIMEOUT_MS = 50_000
+const GEMINI_TIMEOUT_MS = 60_000
 const MAX_LINHAS = 60
 const MAX_TAMANHO_LINHA = 400
 const RATE_LIMIT_RPM = 10
@@ -141,7 +142,7 @@ async function comLimite(url: string, init: RequestInit, timeoutMs: number): Pro
 
 async function lerComGemini(apiKey: string, texto: string): Promise<Leitura> {
   const resp = await comLimite(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODELO}:generateContent`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -153,18 +154,18 @@ async function lerComGemini(apiKey: string, texto: string): Promise<Leitura> {
     },
     GEMINI_TIMEOUT_MS,
   )
-  if (!resp) return { ok: false, mensagem: `A IA não respondeu em ${GEMINI_TIMEOUT_MS / 1000}s.` }
+  if (!resp) return { ok: false, mensagem: `O Gemini não respondeu em ${GEMINI_TIMEOUT_MS / 1000}s.` }
   if (!resp.ok) {
     const corpo = await resp.json().catch(() => null)
     console.warn(`[ler-linhas-cotacao] gemini ${resp.status}: ${String(corpo?.error?.message ?? '').slice(0, 200)}`)
-    return { ok: false, mensagem: resp.status === 429 ? 'Limite da IA atingido.' : 'A IA está com alta demanda agora.' }
+    return { ok: false, mensagem: resp.status === 429 ? 'Limite do Gemini atingido.' : 'O Gemini está com alta demanda agora.' }
   }
   const dados = await resp.json()
   const candidato = dados?.candidates?.[0]
   const u = dados?.usageMetadata ?? {}
   const json = candidato?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('')
-  if (!json) return { ok: false, mensagem: 'A IA não devolveu resposta.' }
-  return { ok: true, json, uso: `${MODELO} | finish=${candidato?.finishReason} | in=${u.promptTokenCount} out=${u.candidatesTokenCount}` }
+  if (!json) return { ok: false, mensagem: 'O Gemini não devolveu resposta.' }
+  return { ok: true, json, uso: `${GEMINI_MODELO} | finish=${candidato?.finishReason} | in=${u.promptTokenCount} out=${u.candidatesTokenCount}` }
 }
 
 async function lerComOpenAI(apiKey: string, texto: string): Promise<Leitura> {
@@ -186,12 +187,20 @@ async function lerComOpenAI(apiKey: string, texto: string): Promise<Leitura> {
     },
     OPENAI_TIMEOUT_MS,
   )
-  if (!resp) return { ok: false, mensagem: `A IA reserva não respondeu em ${OPENAI_TIMEOUT_MS / 1000}s.` }
+  if (!resp) return { ok: false, mensagem: `A OpenAI não respondeu em ${OPENAI_TIMEOUT_MS / 1000}s.` }
   if (!resp.ok) {
     const erro = (await resp.json().catch(() => null))?.error ?? {}
     console.warn(`[ler-linhas-cotacao] openai ${resp.status}: ${erro.code ?? erro.type ?? '-'}: ${String(erro.message ?? '').slice(0, 200)}`)
     const semCredito = erro.code === 'credit_balance_exhausted' || erro.type === 'insufficient_quota'
-    return { ok: false, mensagem: semCredito ? 'A IA reserva (OpenAI) está sem créditos.' : 'A IA reserva também falhou.' }
+    const mensagem =
+      resp.status === 401
+        ? 'Chave da OpenAI inválida (secret OPENAI_API_KEY).'
+        : semCredito
+          ? 'A OpenAI está sem créditos.'
+          : resp.status === 429
+            ? 'Limite da OpenAI atingido.'
+            : 'A OpenAI está com alta demanda agora.'
+    return { ok: false, mensagem }
   }
   const dados = await resp.json()
   let json = ''
@@ -199,7 +208,7 @@ async function lerComOpenAI(apiKey: string, texto: string): Promise<Leitura> {
     if (item?.type !== 'message') continue
     for (const parte of item.content ?? []) if (parte?.type === 'output_text') json += parte.text ?? ''
   }
-  if (!json) return { ok: false, mensagem: 'A IA reserva não devolveu resposta.' }
+  if (!json) return { ok: false, mensagem: 'A OpenAI não devolveu resposta.' }
   const u = dados?.usage ?? {}
   return { ok: true, json, uso: `${OPENAI_MODELO} | status=${dados?.status} | in=${u.input_tokens} out=${u.output_tokens}` }
 }
@@ -209,8 +218,11 @@ Deno.serve(async (req) => {
 
   const inicio = Date.now()
   try {
-    const apiKey = Deno.env.get('GEMINI_API_KEY')
-    if (!apiKey) return jsonResponse({ error: 'Secret GEMINI_API_KEY não configurado.' }, 500)
+    const openaiKey = Deno.env.get('OPENAI_API_KEY') || null
+    const geminiKey = Deno.env.get('GEMINI_API_KEY') || null
+    if (!openaiKey && !geminiKey) {
+      return jsonResponse({ error: 'Nenhuma IA configurada (secrets OPENAI_API_KEY e GEMINI_API_KEY).' }, 500)
+    }
 
     const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 
@@ -239,13 +251,13 @@ Deno.serve(async (req) => {
       .map((l, i) => `[${i}] ${l.texto}${l.continuacao ? `\n    CONTINUAÇÃO: ${l.continuacao}` : ''}`)
       .join('\n')}`
 
-    let ia = MODELO
-    let leitura = await lerComGemini(apiKey, texto)
-    const openaiKey = Deno.env.get('OPENAI_API_KEY')
-    if (!leitura.ok && openaiKey) {
-      console.warn(`[ler-linhas-cotacao] gemini: ${leitura.mensagem} Lendo pela reserva (${OPENAI_MODELO})`)
-      ia = OPENAI_MODELO
-      leitura = await lerComOpenAI(openaiKey, texto)
+    // OpenAI primeiro; se ela falhar, o Gemini
+    let ia = openaiKey ? OPENAI_MODELO : GEMINI_MODELO
+    let leitura = openaiKey ? await lerComOpenAI(openaiKey, texto) : await lerComGemini(geminiKey!, texto)
+    if (!leitura.ok && openaiKey && geminiKey) {
+      console.warn(`[ler-linhas-cotacao] openai: ${leitura.mensagem} Lendo pela reserva (${GEMINI_MODELO})`)
+      ia = GEMINI_MODELO
+      leitura = await lerComGemini(geminiKey, texto)
     }
     const segundos = ((Date.now() - inicio) / 1000).toFixed(1)
     if (!leitura.ok) {

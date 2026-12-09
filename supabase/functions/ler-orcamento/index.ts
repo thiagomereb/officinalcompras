@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.105.4'
 
 // Lê uma página do orçamento de um fornecedor e liga cada item ao produto que
-// a farmácia pediu na cotação própria, numa chamada só ao Gemini.
+// a farmácia pediu na cotação própria, numa chamada só à IA.
 //
 // O navegador manda a página como TEXTO (PDF com texto, planilha) — mais
 // rápido e exato que imagem — ou como IMAGEM (PDF escaneado, foto). O preço por
@@ -15,18 +15,21 @@ import { createClient } from 'npm:@supabase/supabase-js@2.105.4'
 // entra como reserva. Uma página por chamada mantém cada uma bem abaixo dos
 // 150s da Edge Function.
 //
-// Reserva: se o Gemini estiver sobrecarregado, sem cota ou não responder, a
-// mesma página vai para a OpenAI (secret OPENAI_API_KEY), com as mesmas
-// instruções e o mesmo formato de resposta. Sem o secret, não há reserva.
+// A OpenAI é a IA principal (secret OPENAI_API_KEY): leu as mesmas páginas
+// em 3–25s, sem as sobrecargas que o Gemini teve. Reserva: se ela estiver sem
+// crédito, sobrecarregada ou não responder, a mesma página vai para o Gemini
+// (secret GEMINI_API_KEY), com as mesmas instruções e o mesmo formato de
+// resposta. Com um só dos secrets, só aquela IA, sem reserva.
 
-const MODELO = 'gemini-3.5-flash'
-// Uma página leva 20–60s; com a IA sobrecarregada passa de 100s. Cabe nos 150s
+const OPENAI_MODELO = Deno.env.get('OPENAI_MODEL') || 'gpt-6.2-sol'
+// Sozinha, a OpenAI tem o tempo todo; com reserva, desiste antes, para sobrar
+// tempo para o Gemini no mesmo worker
+const OPENAI_TIMEOUT_MS = 120_000
+const OPENAI_TIMEOUT_COM_RESERVA_MS = 60_000
+const GEMINI_MODELO = 'gemini-3.5-flash'
+// O Gemini leva 20–60s por página; sobrecarregado passa de 100s. Cabe nos 150s
 // do worker (a conta da vida dele abaixo corta antes, se for preciso).
 const GEMINI_TIMEOUT_MS = 130_000
-// Com reserva, desiste do Gemini antes, para sobrar tempo para ela
-const GEMINI_TIMEOUT_COM_RESERVA_MS = 90_000
-const OPENAI_MODELO = Deno.env.get('OPENAI_MODEL') || 'gpt-6.2-sol'
-const OPENAI_TIMEOUT_MS = 120_000
 // Com menos vida que isso no worker, a reserva fica para a próxima tentativa
 const MINIMO_RESERVA_MS = 35_000
 // Uma repetição rápida para um soluço da IA; alta demanda mais longa quem
@@ -123,7 +126,7 @@ function jsonResponse(body: unknown, status = 200, extra: Record<string, string>
 // Peça para o navegador tentar de novo daqui a tantos segundos. reserva: a
 // próxima tentativa desta página deve ir direto para a IA reserva.
 function tenteDepois(error: string, status: number, segundos: number, reserva = false) {
-  // reserva vai sempre (true ou false): false faz o navegador voltar ao Gemini
+  // reserva vai sempre (true ou false): false faz o navegador voltar à principal
   return jsonResponse({ error, retry_after: segundos, reserva }, status, {
     'Retry-After': String(segundos),
   })
@@ -195,7 +198,7 @@ async function chamarGemini(apiKey: string, body: string, timeoutMs: number, ten
   const timeout = setTimeout(() => controller.abort(), limite)
   let resp: Response
   try {
-    resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent`, {
+    resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODELO}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body,
@@ -234,7 +237,7 @@ type PaginaParaLer = { pedidos: string; texto: string | null; imagem: { tipo: st
 // ok: o JSON lido. Senão, por que a IA não leu (quem decide o que fazer é quem chamou)
 type Leitura =
   | { ok: true; json: string; uso: string }
-  | { ok: false; motivo: 'sobrecarga' | 'cota' | 'demora' | 'grande'; mensagem: string }
+  | { ok: false; motivo: 'sobrecarga' | 'cota' | 'demora' | 'grande' | 'chave'; mensagem: string }
 
 async function lerComGemini(apiKey: string, pagina: PaginaParaLer, timeoutMs: number): Promise<Leitura> {
   const partes: unknown[] = [{ text: pagina.pedidos }]
@@ -249,7 +252,7 @@ async function lerComGemini(apiKey: string, pagina: PaginaParaLer, timeoutMs: nu
     }), timeoutMs)
   } catch (err) {
     if (err instanceof IaDemorou) {
-      return { ok: false, motivo: 'demora', mensagem: `A IA está sobrecarregada (não respondeu em ${timeoutMs / 1000}s).` }
+      return { ok: false, motivo: 'demora', mensagem: `O Gemini está sobrecarregado (não respondeu em ${timeoutMs / 1000}s).` }
     }
     throw err
   }
@@ -260,14 +263,14 @@ async function lerComGemini(apiKey: string, pagina: PaginaParaLer, timeoutMs: nu
     // A mensagem do Google como veio, para o diagnóstico
     console.warn(`[ler-orcamento] gemini ${resp.status}: ${String(msg).slice(0, 200)}`)
     if (resp.status === 429) return { ok: false, motivo: 'cota', mensagem: classify429(msg) }
-    if (resp.status === 503 || resp.status === 529) return { ok: false, motivo: 'sobrecarga', mensagem: 'A IA está com alta demanda agora.' }
+    if (resp.status === 503 || resp.status === 529) return { ok: false, motivo: 'sobrecarga', mensagem: 'O Gemini está com alta demanda agora.' }
     throw new Error(msg || `Gemini retornou status ${resp.status}`)
   }
 
   const dados = await resp.json()
   const candidato = dados?.candidates?.[0]
   const u = dados?.usageMetadata ?? {}
-  const uso = `${MODELO} | finish=${candidato?.finishReason} | in=${u.promptTokenCount} out=${u.candidatesTokenCount} thoughts=${u.thoughtsTokenCount ?? 0}`
+  const uso = `${GEMINI_MODELO} | finish=${candidato?.finishReason} | in=${u.promptTokenCount} out=${u.candidatesTokenCount} thoughts=${u.thoughtsTokenCount ?? 0}`
   if (candidato?.finishReason === 'MAX_TOKENS') return { ok: false, motivo: 'grande', mensagem: uso }
   const json = candidato?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('')
   if (!json) throw new Error('A IA não devolveu resposta.')
@@ -288,10 +291,10 @@ function esquemaEstrito(s: EsquemaGemini): Record<string, unknown> {
 }
 const SCHEMA_OPENAI = esquemaEstrito(SCHEMA as EsquemaGemini)
 
-async function lerComOpenAI(apiKey: string, pagina: PaginaParaLer): Promise<Leitura> {
-  const limite = Math.min(OPENAI_TIMEOUT_MS, vidaRestante())
+async function lerComOpenAI(apiKey: string, pagina: PaginaParaLer, timeoutMs: number): Promise<Leitura> {
+  const limite = Math.min(timeoutMs, vidaRestante())
   if (limite < MINIMO_PARA_LER_MS) throw new TempoDoWorker()
-  const porTempoDoWorker = limite < OPENAI_TIMEOUT_MS
+  const porTempoDoWorker = limite < timeoutMs
   const conteudo: unknown[] = [{ type: 'input_text', text: pagina.pedidos }]
   conteudo.push(
     pagina.texto != null
@@ -322,7 +325,7 @@ async function lerComOpenAI(apiKey: string, pagina: PaginaParaLer): Promise<Leit
     clearTimeout(timeout)
     if ((err as Error).name === 'AbortError') {
       if (porTempoDoWorker) throw new TempoDoWorker()
-      return { ok: false, motivo: 'demora', mensagem: `A IA reserva não respondeu em ${OPENAI_TIMEOUT_MS / 1000}s.` }
+      return { ok: false, motivo: 'demora', mensagem: `A OpenAI não respondeu em ${timeoutMs / 1000}s.` }
     }
     throw err
   }
@@ -333,16 +336,17 @@ async function lerComOpenAI(apiKey: string, pagina: PaginaParaLer): Promise<Leit
     const erro = corpo?.error ?? {}
     // O erro da OpenAI como veio (código e mensagem), para o diagnóstico
     console.warn(`[ler-orcamento] openai ${resp.status}: ${erro.code ?? erro.type ?? '-'}: ${String(erro.message ?? '').slice(0, 200)}`)
-    if (resp.status === 401) throw new Error('Chave da OpenAI inválida (secret OPENAI_API_KEY).')
+    // Chave inválida não é passageira, mas o Gemini ainda pode ler a página
+    if (resp.status === 401) return { ok: false, motivo: 'chave', mensagem: 'Chave da OpenAI inválida (secret OPENAI_API_KEY).' }
     if (resp.status === 429) {
       const semCredito = erro.code === 'credit_balance_exhausted' || erro.type === 'insufficient_quota'
       return {
         ok: false,
         motivo: 'cota',
-        mensagem: semCredito ? 'A IA reserva (OpenAI) está sem créditos.' : 'Limite da IA reserva atingido.',
+        mensagem: semCredito ? 'A OpenAI está sem créditos.' : 'Limite da OpenAI atingido.',
       }
     }
-    if (resp.status >= 500) return { ok: false, motivo: 'sobrecarga', mensagem: 'A IA reserva também está com alta demanda.' }
+    if (resp.status >= 500) return { ok: false, motivo: 'sobrecarga', mensagem: 'A OpenAI está com alta demanda agora.' }
     throw new Error(erro.message || `OpenAI retornou status ${resp.status}`)
   }
 
@@ -356,11 +360,11 @@ async function lerComOpenAI(apiKey: string, pagina: PaginaParaLer): Promise<Leit
   for (const item of dados?.output ?? []) {
     if (item?.type !== 'message') continue
     for (const parte of item.content ?? []) {
-      if (parte?.type === 'refusal') throw new Error('A IA reserva recusou ler esta página.')
+      if (parte?.type === 'refusal') throw new Error('A OpenAI recusou ler esta página.')
       if (parte?.type === 'output_text') json += parte.text ?? ''
     }
   }
-  if (!json) throw new Error('A IA reserva não devolveu resposta.')
+  if (!json) throw new Error('A OpenAI não devolveu resposta.')
   return { ok: true, json, uso }
 }
 
@@ -371,13 +375,17 @@ Deno.serve(async (req) => {
   // A página está sendo lida pela reserva: se for adiada, continua nela
   let usandoReserva = false
   try {
-    const apiKey = Deno.env.get('GEMINI_API_KEY')
-    if (!apiKey) return jsonResponse({ error: 'Secret GEMINI_API_KEY não configurado.' }, 500)
+    const openaiKey = Deno.env.get('OPENAI_API_KEY') || null
+    const geminiKey = Deno.env.get('GEMINI_API_KEY') || null
+    if (!openaiKey && !geminiKey) {
+      return jsonResponse({ error: 'Nenhuma IA configurada (secrets OPENAI_API_KEY e GEMINI_API_KEY).' }, 500)
+    }
+    const temReserva = !!(openaiKey && geminiKey)
 
     const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
     const supabase = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 
-    // A anon key é pública: só usuário logado gasta a cota do Gemini
+    // A anon key é pública: só usuário logado gasta a cota da IA
     const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? ''
     const { data: auth } = token ? await supabase.auth.getUser(token) : { data: { user: null } }
     if (!auth.user) return jsonResponse({ error: 'Sessão expirada. Entre novamente no sistema.' }, 401)
@@ -449,34 +457,39 @@ Deno.serve(async (req) => {
       pagina.imagem = { tipo, base64: base64(buffer) }
     }
 
-    // Gemini primeiro; se ele falhar, a reserva (OpenAI). Página que já caiu
+    // OpenAI primeiro; se ela falhar, a reserva (Gemini). Página que já caiu
     // na reserva numa tentativa anterior vai direto para ela.
-    const openaiKey = Deno.env.get('OPENAI_API_KEY') || null
+    const principal = openaiKey ? OPENAI_MODELO : GEMINI_MODELO
+    const lerReserva = () => lerComGemini(geminiKey!, pagina, GEMINI_TIMEOUT_MS)
     let leitura: Leitura
-    if (reserva === true && openaiKey) {
+    if (reserva === true && temReserva) {
       usandoReserva = true
-      leitura = await lerComOpenAI(openaiKey, pagina)
+      leitura = await lerReserva()
     } else {
-      leitura = await lerComGemini(apiKey, pagina, openaiKey ? GEMINI_TIMEOUT_COM_RESERVA_MS : GEMINI_TIMEOUT_MS)
-      if (!leitura.ok && leitura.motivo !== 'grande' && openaiKey) {
+      leitura = openaiKey
+        ? await lerComOpenAI(openaiKey, pagina, temReserva ? OPENAI_TIMEOUT_COM_RESERVA_MS : OPENAI_TIMEOUT_MS)
+        : await lerComGemini(geminiKey!, pagina, GEMINI_TIMEOUT_MS)
+      if (!leitura.ok && leitura.motivo !== 'grande' && temReserva) {
         if (vidaRestante() < MINIMO_RESERVA_MS) {
-          console.warn(`[ler-orcamento] gemini: ${leitura.motivo}; reserva na próxima tentativa (worker ${Math.round((Date.now() - INICIO_WORKER) / 1000)}s)`)
+          console.warn(`[ler-orcamento] ${principal}: ${leitura.motivo}; reserva na próxima tentativa (worker ${Math.round((Date.now() - INICIO_WORKER) / 1000)}s)`)
           return tenteDepois(`${leitura.mensagem} Lendo pela IA reserva…`, 503, esperaPeloWorker(), true)
         }
-        console.warn(`[ler-orcamento] gemini: ${leitura.motivo}; lendo pela reserva (${OPENAI_MODELO})`)
+        console.warn(`[ler-orcamento] ${principal}: ${leitura.motivo}; lendo pela reserva (${GEMINI_MODELO})`)
         usandoReserva = true
-        leitura = await lerComOpenAI(openaiKey, pagina)
+        leitura = await lerReserva()
       }
     }
 
     const segundos = ((Date.now() - inicio) / 1000).toFixed(1)
     if (!leitura.ok) {
-      console.warn(`[ler-orcamento] ${cabecalhoPagina} | ${segundos}s | ${usandoReserva ? 'reserva' : 'gemini'} não leu: ${leitura.motivo}`)
+      console.warn(`[ler-orcamento] ${cabecalhoPagina} | ${segundos}s | ${usandoReserva ? GEMINI_MODELO : principal} não leu: ${leitura.motivo}`)
       if (leitura.motivo === 'grande') {
         return jsonResponse({ error: 'Página com itens demais para uma leitura. Divida o arquivo.' }, 422)
       }
+      // Chave inválida sem outra IA para ler: tentar de novo não adianta
+      if (leitura.motivo === 'chave' && !temReserva) return jsonResponse({ error: leitura.mensagem }, 500)
       // Se foi a reserva que falhou (sem crédito, sobrecarga, demora), a próxima
-      // tentativa volta para o Gemini, que pode já ter se recuperado
+      // tentativa volta para a principal (OpenAI), que pode já ter se recuperado
       const mensagem = usandoReserva ? `${leitura.mensagem} Tentando de novo pela IA principal.` : leitura.mensagem
       if (leitura.motivo === 'cota') return tenteDepois(mensagem, 429, usandoReserva ? 20 : 60)
       return tenteDepois(mensagem, 503, leitura.motivo === 'demora' ? 15 : 20)
@@ -499,7 +512,7 @@ Deno.serve(async (req) => {
       .map((i) => ({ ...i, codigo_pedido: codigos.has(String(i.codigo_pedido)) ? String(i.codigo_pedido) : null }))
 
     // ia: quem leu a página (o navegador pode avisar quando foi a reserva)
-    return jsonResponse({ ...lido, itens, ia: usandoReserva ? OPENAI_MODELO : MODELO })
+    return jsonResponse({ ...lido, itens, ia: usandoReserva ? GEMINI_MODELO : principal })
   } catch (err) {
     if (err instanceof TempoDoWorker) {
       console.warn(`[ler-orcamento] worker no fim da vida (${Math.round((Date.now() - INICIO_WORKER) / 1000)}s), página adiada`)
