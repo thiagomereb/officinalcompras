@@ -15,7 +15,7 @@ import {
   excluirOrcamento,
   incluirItemNoOrcamento,
   negociarPrecoOrcamento,
-  removerItemIncluido,
+  removerItemOrcamento,
 } from '../../../orcamentos-actions'
 import { ExcluirOrcamentoButton } from './ExcluirOrcamentoButton'
 
@@ -162,7 +162,8 @@ export default async function OrcamentoPage({ params }: { params: Promise<{ id: 
         cotacaoPropriaId={id}
         alterar={alterarVinculoOrcamento}
         confirmar={confirmarSugestoes}
-        remover={removerItemIncluido}
+        // Mapa aprovado: o orçamento é registro da compra, nenhum item sai
+        remover={mapasFechados ? undefined : removerItemOrcamento}
         negociar={mapasFechados ? undefined : negociarPrecoOrcamento}
         incluir={
           <IncluirItemOrcamento

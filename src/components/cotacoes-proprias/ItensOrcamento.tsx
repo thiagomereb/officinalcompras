@@ -9,7 +9,7 @@ import type {
   alterarVinculoOrcamento,
   confirmarSugestoes,
   negociarPrecoOrcamento,
-  removerItemIncluido,
+  removerItemOrcamento,
 } from '@/app/(dashboard)/cotacoes-proprias/orcamentos-actions'
 import { PrecoNegociavel } from '@/components/ui/PrecoNegociavel'
 import { QuantidadePedida, SeletorProdutoPedido, type ProdutoPedidoOpcao } from './SeletorProdutoPedido'
@@ -40,7 +40,8 @@ interface Props {
   cotacaoPropriaId: string
   alterar: typeof alterarVinculoOrcamento
   confirmar: typeof confirmarSugestoes
-  remover: typeof removerItemIncluido
+  // Exclui um item do orçamento; ausente com o mapa aprovado
+  remover?: typeof removerItemOrcamento
   // Grava o preço negociado com o fornecedor; ausente com o mapa aprovado
   negociar?: typeof negociarPrecoOrcamento
   // Botão de incluir item, no topo da lista
@@ -86,7 +87,8 @@ export function ItensOrcamento({
   }
 
   function tirar(i: ItemOrcamento) {
-    if (!confirm(`Tirar do orçamento o item "${i.descricao}"?`)) return
+    if (!remover) return
+    if (!confirm(`Excluir do orçamento o item "${i.descricao}"? Ele sai também do mapa e das comparações.`)) return
     setErro(null)
     startTransition(async () => {
       const r = await remover(i.id, orcamentoId, cotacaoPropriaId)
@@ -197,20 +199,9 @@ export function ItensOrcamento({
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                         <span>{i.descricao}</span>
                         {i.manual && (
-                          <>
-                            <span className="selo h-5 shrink-0 px-1.5 text-[11px]" title="Não veio na leitura: foi incluído depois">
-                              incluído à mão
-                            </span>
-                            <button
-                              onClick={() => tirar(i)}
-                              disabled={pendente}
-                              className="btn btn-fantasma btn-icone btn-sm h-6 w-6 shrink-0"
-                              title="Tirar do orçamento"
-                              aria-label={`Tirar ${i.descricao} do orçamento`}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </>
+                          <span className="selo h-5 shrink-0 px-1.5 text-[11px]" title="Não veio na leitura: foi incluído depois">
+                            incluído à mão
+                          </span>
                         )}
                       </div>
                       {detalhes.length > 0 && <div className="text-[11.5px] text-ardosia">{detalhes.join(' · ')}</div>}
@@ -243,6 +234,17 @@ export function ItensOrcamento({
                             >
                               <Pencil size={13} />
                             </button>
+                            {remover && (
+                              <button
+                                onClick={() => tirar(i)}
+                                disabled={pendente}
+                                className="btn btn-fantasma btn-icone btn-sm h-6 w-6 shrink-0 opacity-40 hover:text-oxido group-hover/linha:opacity-100 focus-visible:opacity-100"
+                                title="Excluir do orçamento"
+                                aria-label={`Excluir ${i.descricao} do orçamento`}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
                           </div>
                         </div>
                       )}

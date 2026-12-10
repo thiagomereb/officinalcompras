@@ -390,26 +390,24 @@ export async function incluirItemNoOrcamento(payload: unknown): Promise<Falha | 
   return { descricao, pedido: pedido?.nome ?? null }
 }
 
-// Desfaz uma inclusão à mão. Os itens que a leitura trouxe ficam: são o que o
-// fornecedor mandou. A leitura grava todos de uma vez, no mesmo instante, então
-// incluído à mão é o que tem outro horário.
-export async function removerItemIncluido(itemId: string, orcamentoId: string, cotacaoPropriaId: string): Promise<Falha | void> {
+// Tira um item do orçamento: o que a leitura trouxe errado (linha que não é
+// produto, item repetido) ou o incluído à mão. Com o mapa da cotação aprovado,
+// o orçamento é registro da compra e não muda mais.
+export async function removerItemOrcamento(itemId: string, orcamentoId: string, cotacaoPropriaId: string): Promise<Falha | void> {
   if (![itemId, orcamentoId, cotacaoPropriaId].every((id) => UUID.test(id))) return { erro: 'Item inválido.' }
   const supabase = await createClient()
 
-  const [{ data: orcamento }, { data: item }, { data: primeiro }] = await Promise.all([
+  const [{ data: orcamento }, { data: item }, { count: mapasFechados }] = await Promise.all([
     supabase.from('cotacoes').select('id').eq('id', orcamentoId).eq('cotacao_propria_id', cotacaoPropriaId).maybeSingle(),
-    supabase.from('cotacao_itens').select('created_at').eq('id', itemId).eq('cotacao_id', orcamentoId).maybeSingle(),
+    supabase.from('cotacao_itens').select('id').eq('id', itemId).eq('cotacao_id', orcamentoId).maybeSingle(),
     supabase
-      .from('cotacao_itens')
-      .select('created_at')
-      .eq('cotacao_id', orcamentoId)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle(),
+      .from('mapas_cotacao')
+      .select('id', { count: 'exact', head: true })
+      .eq('cotacao_propria_id', cotacaoPropriaId)
+      .in('status', ['aprovado', 'exportado']),
   ])
   if (!orcamento || !item) return { erro: 'Item não encontrado neste orçamento.' }
-  if (!item.created_at || item.created_at === primeiro?.created_at) return { erro: 'Só sai do orçamento o item incluído à mão.' }
+  if (mapasFechados) return { erro: 'A cotação tem mapa aprovado: o orçamento fica como registro da compra.' }
 
   // Escolhido num mapa aprovado é registro de compra; em rascunho, a escolha sai junto
   const desfeitas = await desfazerEscolhasEmRascunho(supabase, { itemId }, true)
