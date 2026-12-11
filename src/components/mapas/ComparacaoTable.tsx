@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
-import { Check, Save, FileDown, ShoppingCart, Wand2 } from 'lucide-react'
+import { Check, Save, FileDown, Search, ShoppingCart, Wand2, X } from 'lucide-react'
 import { comIpi, type CandidatoItem, type GrupoInsumo } from '@/lib/comparacao'
 import type { salvarSelecoes, aprovarMapa, negociarPreco } from '@/app/(dashboard)/mapas/actions'
 import { quantidadeRestante, sugestaoDoGrupo, valorEstimado } from '@/lib/compras'
@@ -74,6 +74,9 @@ function unidadePadrao(c: CandidatoItem): UnidadeQuantidade | '' {
   return ''
 }
 
+// Busca sem diferenciar acento nem maiúscula ("fármaco" acha "FARMACO")
+const paraBusca = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+
 const quantidadeDe = (s: Selecao) => ({ quantidade: s.quantidade ? Number(s.quantidade) : null, unidade: s.unidade || null })
 
 // Soma das quantidades escolhidas na unidade do pedido; null se alguma é de
@@ -135,6 +138,7 @@ export function ComparacaoTable({
   const [acao, setAcao] = useState<'salvar' | 'aprovar' | null>(null)
   const [pending, startTransition] = useTransition()
   const [mensagem, setMensagem] = useState<{ ok: boolean; texto: string } | null>(null)
+  const [busca, setBusca] = useState('')
 
   function marcarAlterado() {
     setAlterado(true)
@@ -258,6 +262,32 @@ export function ComparacaoTable({
   const urgente = new Set(urgentes)
   const seloUrgente = <span className="selo selo-alerta">urgente</span>
 
+  // Busca pelo nome do insumo ou pelo fornecedor ESCOLHIDO nele: "galena" mostra
+  // o que vai ser comprado da Galena (só ter oferta dela não basta)
+  const termo = paraBusca(busca.trim())
+  const casa = (texto: string) => paraBusca(texto).includes(termo)
+  const listaVisivel = termo
+    ? lista.filter(
+        ({ nome, grupo }) => casa(nome) || (grupo != null && escolhidasDo(grupo).some((c) => casa(c.fornecedor_nome))),
+      )
+    : lista
+  // O que está escolhido dos fornecedores que a busca acha: quantos insumos e quanto dá
+  const escolhasDaBusca = termo
+    ? grupos.flatMap((g) => escolhidasDo(g).filter((c) => casa(c.fornecedor_nome)).map((c) => ({ insumo: g.insumo_id, c })))
+    : []
+  const insumosDaBusca = new Set(escolhasDaBusca.map((e) => e.insumo)).size
+  const fornecedoresDaBusca = [...new Set(escolhasDaBusca.map((e) => e.c.fornecedor_nome))].sort((a, b) =>
+    a.localeCompare(b, 'pt-BR'),
+  )
+  const valorDaBusca = escolhasDaBusca.reduce((soma, { c }) => {
+    const v = valorDe(c)
+    return v.tipo === 'valor' ? soma + v.valor : soma
+  }, 0)
+  // Sugestões do campo: os fornecedores que têm alguma oferta escolhida
+  const fornecedoresEscolhidos = [
+    ...new Set(grupos.flatMap((g) => escolhidasDo(g).map((c) => c.fornecedor_nome))),
+  ].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+
   return (
     <div className="space-y-5">
       {/* Barra fixa no topo enquanto rola a lista de insumos */}
@@ -334,6 +364,61 @@ export function ComparacaoTable({
             {mensagem.texto}
           </p>
         )}
+        <div className="flex basis-full flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="relative w-full sm:w-80">
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ardosia-2" />
+            <input
+              type="search"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setBusca('')}
+              placeholder="Buscar insumo ou fornecedor escolhido"
+              aria-label="Buscar insumo ou fornecedor escolhido"
+              list="mapa-fornecedores-escolhidos"
+              className="campo campo-sm pl-8 pr-8"
+            />
+            <datalist id="mapa-fornecedores-escolhidos">
+              {fornecedoresEscolhidos.map((f) => (
+                <option key={f} value={f} />
+              ))}
+            </datalist>
+            {busca && (
+              <button
+                type="button"
+                onClick={() => setBusca('')}
+                className="btn btn-fantasma btn-icone absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2"
+                title="Limpar a busca"
+                aria-label="Limpar a busca"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+          {termo && (
+            <p className="text-[12.5px] text-ardosia" role="status">
+              {escolhasDaBusca.length > 0 ? (
+                <>
+                  Escolhidos de <span className="font-medium text-grafite">{fornecedoresDaBusca.join(', ')}</span>:{' '}
+                  <span className="num font-medium text-grafite">{insumosDaBusca}</span> insumo(s)
+                  {valorDaBusca > 0 && (
+                    <>
+                      {' · '}
+                      <span className="leitura font-medium text-grafite">{moeda(valorDaBusca)}</span>
+                    </>
+                  )}
+                  {listaVisivel.length > insumosDaBusca && (
+                    <> · mais {listaVisivel.length - insumosDaBusca} pelo nome do insumo</>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="num font-medium text-grafite">{listaVisivel.length}</span> insumo(s) pelo nome · nenhum
+                  fornecedor escolhido com esse nome
+                </>
+              )}
+            </p>
+          )}
+        </div>
       </div>
 
       {!congelado && (
@@ -346,7 +431,13 @@ export function ComparacaoTable({
         </p>
       )}
 
-      {lista.map(({ grupo, semResposta }) => {
+      {termo && listaVisivel.length === 0 && (
+        <p className="painel px-5 py-8 text-center text-[13.5px] text-ardosia">
+          Nenhum insumo nem fornecedor escolhido corresponde a &ldquo;{busca.trim()}&rdquo;.
+        </p>
+      )}
+
+      {listaVisivel.map(({ grupo, semResposta }) => {
         if (!grupo) {
           const p = semResposta!
           const pedido = p.pedidos
