@@ -59,8 +59,8 @@ describe('montarMapaImpresso', () => {
   })
 
   it('marca a oferta escolhida, mesmo que não seja a mais barata do fornecedor', () => {
-    const escolhas = new Map<string, EscolhaImpressa>([
-      ['acido', { cotacao_item_id: 'f2', quantidade: 100, quantidade_unidade: 'g' }],
+    const escolhas = new Map<string, EscolhaImpressa[]>([
+      ['acido', [{ cotacao_item_id: 'f2', quantidade: 100, quantidade_unidade: 'g' }]],
     ])
     const { linhas } = montarMapaImpresso({ pedidos, grupos, escolhas, fornecedoresDosOrcamentos: [] })
     expect(linhas[1].precos.Fagron).toMatchObject({ valor: 0.09, escolhido: true })
@@ -70,16 +70,37 @@ describe('montarMapaImpresso', () => {
   })
 
   it('mostra a quantidade de compra quando ela difere do pedido', () => {
-    const escolhas = new Map<string, EscolhaImpressa>([
-      ['acido', { cotacao_item_id: 'g1', quantidade: 1, quantidade_unidade: 'kg' }],
+    const escolhas = new Map<string, EscolhaImpressa[]>([
+      ['acido', [{ cotacao_item_id: 'g1', quantidade: 1, quantidade_unidade: 'kg' }]],
     ])
     const { linhas } = montarMapaImpresso({ pedidos, grupos, escolhas, fornecedoresDosOrcamentos: [] })
     expect(linhas[1].compra).toEqual({ quantidade: 1, unidade: 'kg' })
 
-    const iguais = new Map<string, EscolhaImpressa>([
-      ['acido', { cotacao_item_id: 'g1', quantidade: 0.1, quantidade_unidade: 'kg' }],
+    const iguais = new Map<string, EscolhaImpressa[]>([
+      ['acido', [{ cotacao_item_id: 'g1', quantidade: 0.1, quantidade_unidade: 'kg' }]],
     ])
     expect(montarMapaImpresso({ pedidos, grupos, escolhas: iguais, fornecedoresDosOrcamentos: [] }).linhas[1].compra).toBeNull()
+  })
+
+  it('compra dividida: marca os dois fornecedores e soma as quantidades', () => {
+    const dividida = (q1: number, q2: number) =>
+      new Map<string, EscolhaImpressa[]>([
+        [
+          'acido',
+          [
+            { cotacao_item_id: 'f1', quantidade: q1, quantidade_unidade: 'g' },
+            { cotacao_item_id: 'g1', quantidade: q2, quantidade_unidade: 'kg' },
+          ],
+        ],
+      ])
+    const { linhas } = montarMapaImpresso({ pedidos, grupos, escolhas: dividida(60, 0.04), fornecedoresDosOrcamentos: [] })
+    expect(linhas[1].precos.Fagron.escolhido).toBe(true)
+    expect(linhas[1].precos.Galena.escolhido).toBe(true)
+    // 60 g + 40 g = os 100 g pedidos: não repete a quantidade
+    expect(linhas[1].compra).toBeNull()
+    expect(
+      montarMapaImpresso({ pedidos, grupos, escolhas: dividida(60, 0.1), fornecedoresDosOrcamentos: [] }).linhas[1].compra,
+    ).toEqual({ quantidade: 160, unidade: 'g' })
   })
 
   it('põe no fim o produto ofertado que não está entre os pedidos', () => {

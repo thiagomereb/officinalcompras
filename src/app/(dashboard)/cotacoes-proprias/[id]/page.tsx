@@ -148,9 +148,9 @@ export default async function CotacaoPropriaPage({
         .eq('mapa_id', mapa.id)
         .not('cotacao_item_id', 'is', null)
     : { data: null }
-  const escolhasMapa: Record<string, string> = Object.fromEntries(
-    (escolhasRows ?? []).map((e) => [e.insumo_id, e.cotacao_item_id!]),
-  )
+  // (mais de uma oferta por insumo quando a compra é dividida)
+  const escolhasMapa: Record<string, string[]> = {}
+  for (const e of escolhasRows ?? []) escolhasMapa[e.insumo_id] = [...(escolhasMapa[e.insumo_id] ?? []), e.cotacao_item_id!]
   // Mapa aprovado é o registro da compra: a lista de produtos não muda mais
   const fechada = !!mapas?.some((m) => m.status === 'aprovado' || m.status === 'exportado')
   const comOferta = new Set(ofertas.map((o) => o.pedidoId)).size

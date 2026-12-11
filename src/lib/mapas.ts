@@ -175,8 +175,9 @@ export type DocumentoMapa = {
   pedidos: PedidoMapa[]
   fornecedores: string[]
   grupos: GrupoInsumo[]
-  // Escolha do comprador por insumo: é o asterisco do mapa impresso
-  escolhas: Map<string, EscolhaImpressa>
+  // Escolhas do comprador por insumo (mais de uma quando a compra é dividida):
+  // são os asteriscos do mapa impresso
+  escolhas: Map<string, EscolhaImpressa[]>
 }
 
 // Tudo que o mapa impresso (PDF) precisa. Aprovado sai da cópia congelada,
@@ -214,14 +215,17 @@ export async function carregarDocumentoMapa(
     fornecedoresDosOrcamentos(supabase, orcamentos),
   ])
 
-  const escolhas = new Map<string, EscolhaImpressa>()
+  const escolhas = new Map<string, EscolhaImpressa[]>()
   for (const l of linhas ?? []) {
     if (!l.cotacao_item_id) continue
-    escolhas.set(l.insumo_id, {
-      cotacao_item_id: l.cotacao_item_id,
-      quantidade: l.quantidade,
-      quantidade_unidade: ehUnidadeQuantidade(l.quantidade_unidade) ? l.quantidade_unidade : null,
-    })
+    escolhas.set(l.insumo_id, [
+      ...(escolhas.get(l.insumo_id) ?? []),
+      {
+        cotacao_item_id: l.cotacao_item_id,
+        quantidade: l.quantidade,
+        quantidade_unidade: ehUnidadeQuantidade(l.quantidade_unidade) ? l.quantidade_unidade : null,
+      },
+    ])
   }
 
   return { mapa, orcamentos: orcamentos.length, cotacaoPropria, pedidos, fornecedores, grupos, escolhas }

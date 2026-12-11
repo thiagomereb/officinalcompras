@@ -37,8 +37,9 @@ interface Props {
   cotacaoPropriaId: string
   produtos: ProdutoPedido[]
   ofertas: OfertaProduto[]
-  // Escolha do comprador no mapa da cotação, por insumo: item de orçamento escolhido
-  escolhasMapa?: Record<string, string>
+  // Escolhas do comprador no mapa da cotação, por insumo: itens de orçamento escolhidos
+  // (mais de um quando a compra é dividida entre fornecedores)
+  escolhasMapa?: Record<string, string[]>
   fornecedores: FornecedorDaCotacao[]
   // Botão de incluir produto, no topo do painel
   incluir?: React.ReactNode
@@ -202,7 +203,7 @@ export function ProdutosCotacaoPropria({
   // sem escolha (escolhido, fica amarelo e o selo "urgente" continua); cinza
   // com orçamento e ainda sem escolha; branco sem nenhum orçamento
   const corTodos = (p: ProdutoPedido, qf: number) =>
-    escolhasMapa[p.insumo_id]
+    escolhasMapa[p.insumo_id]?.length
       ? 'linha-no-mapa'
       : p.urgente
         ? 'linha-urgente'
@@ -211,9 +212,9 @@ export function ProdutosCotacaoPropria({
           : 'text-ardosia'
   // Na visão de um fornecedor, amarelo só se a escolha do mapa é com ele
   const corFornecedor = (p: ProdutoPedido) => {
-    const escolhido = escolhasMapa[p.insumo_id]
-    const comEle = escolhido && resumos.get(p.id)!.ofertas.some((o) => o.itemId === escolhido && o.fornecedorId === fornecedor)
-    return comEle ? 'linha-no-mapa' : p.urgente && !escolhido ? 'linha-urgente' : 'linha-com-oferta'
+    const escolhidos = escolhasMapa[p.insumo_id] ?? []
+    const comEle = resumos.get(p.id)!.ofertas.some((o) => escolhidos.includes(o.itemId) && o.fornecedorId === fornecedor)
+    return comEle ? 'linha-no-mapa' : p.urgente && !escolhidos.length ? 'linha-urgente' : 'linha-com-oferta'
   }
   const amostra = (cor: string) => (
     <span className={`inline-block h-3 w-3 shrink-0 rounded-[3px] border border-linha ${cor}`} aria-hidden="true" />

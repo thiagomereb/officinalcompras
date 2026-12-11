@@ -44,39 +44,51 @@ const porNome = (a: string, b: string) => a.localeCompare(b, 'pt-BR', { sensitiv
 
 // A oferta de cada fornecedor num produto: a escolhida, se for dele; senão a
 // de menor preço comparável (ou a de menor preço, se nenhuma for comparável)
-function substitui(c: CandidatoItem, atual: CandidatoItem, escolhido: string | undefined): boolean {
-  if (atual.cotacao_item_id === escolhido) return false
-  if (c.cotacao_item_id === escolhido) return true
+function substitui(c: CandidatoItem, atual: CandidatoItem, escolhidos: Set<string>): boolean {
+  if (escolhidos.has(atual.cotacao_item_id)) return false
+  if (escolhidos.has(c.cotacao_item_id)) return true
   if (c.preco_comparavel !== atual.preco_comparavel) return c.preco_comparavel
   return c.preco_base < atual.preco_base
 }
 
-function precosDoGrupo(grupo: GrupoInsumo | undefined, escolhido: string | undefined): Record<string, PrecoImpresso> {
+// A compra pode ser dividida: mais de um fornecedor marcado no mesmo produto
+function precosDoGrupo(grupo: GrupoInsumo | undefined, escolhidos: Set<string>): Record<string, PrecoImpresso> {
   const porFornecedor = new Map<string, CandidatoItem>()
   for (const c of grupo?.candidatos ?? []) {
     const atual = porFornecedor.get(c.fornecedor_nome)
-    if (!atual || substitui(c, atual, escolhido)) porFornecedor.set(c.fornecedor_nome, c)
+    if (!atual || substitui(c, atual, escolhidos)) porFornecedor.set(c.fornecedor_nome, c)
   }
   return Object.fromEntries(
     [...porFornecedor].map(([nome, c]) => [
       nome,
-      { valor: c.preco_base, base: c.unidade_base, comparavel: c.preco_comparavel, escolhido: c.cotacao_item_id === escolhido },
+      { valor: c.preco_base, base: c.unidade_base, comparavel: c.preco_comparavel, escolhido: escolhidos.has(c.cotacao_item_id) },
     ]),
   )
 }
 
+// Quanto o comprador decidiu comprar, quando difere do pedido. Com a compra
+// dividida entre fornecedores, a soma (na base: g, mL, un) das quantidades
 function compraDiferente(
   quantidade: number | null,
   unidade: string | null,
-  escolha: EscolhaImpressa | undefined,
+  escolhas: EscolhaImpressa[],
 ): LinhaImpressa['compra'] {
-  if (escolha?.quantidade == null) return null
-  if (quantidade != null) {
-    const pedido = quantidadeEmBase(quantidade, unidade)
-    const compra = quantidadeEmBase(escolha.quantidade, escolha.quantidade_unidade)
-    if (pedido.base === compra.base && Math.abs(pedido.valor - compra.valor) < 1e-9) return null
+  const comQuantidade = escolhas.filter((e) => e.quantidade != null)
+  if (!comQuantidade.length) return null
+  const pedido = quantidade != null ? quantidadeEmBase(quantidade, unidade) : null
+  if (comQuantidade.length === 1) {
+    const e = comQuantidade[0]
+    const compra = quantidadeEmBase(e.quantidade!, e.quantidade_unidade)
+    if (pedido && pedido.base === compra.base && Math.abs(pedido.valor - compra.valor) < 1e-9) return null
+    return { quantidade: e.quantidade!, unidade: e.quantidade_unidade }
   }
-  return { quantidade: escolha.quantidade, unidade: escolha.quantidade_unidade }
+  const partes = comQuantidade.map((e) => quantidadeEmBase(e.quantidade!, e.quantidade_unidade))
+  const base = partes[0].base
+  // Grandezas diferentes não se somam: fica só o preço marcado
+  if (partes.some((p) => p.base !== base)) return null
+  const total = Math.round(partes.reduce((soma, p) => soma + p.valor, 0) * 10_000) / 10_000
+  if (pedido && pedido.base === base && Math.abs(pedido.valor - total) < 1e-9) return null
+  return { quantidade: total, unidade: base }
 }
 
 export function montarMapaImpresso({
@@ -87,20 +99,21 @@ export function montarMapaImpresso({
 }: {
   pedidos: PedidoMapa[]
   grupos: GrupoInsumo[]
-  escolhas: Map<string, EscolhaImpressa>
+  // Escolhas de cada insumo (mais de uma quando a compra é dividida)
+  escolhas: Map<string, EscolhaImpressa[]>
   fornecedoresDosOrcamentos: string[]
 }): MapaImpresso {
   const grupoPorInsumo = new Map(grupos.map((g) => [g.insumo_id, g]))
 
   const linha = (p: PedidoMapa): LinhaImpressa => {
-    const escolha = escolhas.get(p.insumo_id)
+    const doInsumo = escolhas.get(p.insumo_id) ?? []
     return {
       codigo: p.codigo,
       nome: p.nome,
       quantidade: p.quantidade,
       unidade: p.unidade,
-      compra: compraDiferente(p.quantidade, p.unidade, escolha),
-      precos: precosDoGrupo(grupoPorInsumo.get(p.insumo_id), escolha?.cotacao_item_id),
+      compra: compraDiferente(p.quantidade, p.unidade, doInsumo),
+      precos: precosDoGrupo(grupoPorInsumo.get(p.insumo_id), new Set(doInsumo.map((e) => e.cotacao_item_id))),
     }
   }
 
@@ -111,7 +124,7 @@ export function montarMapaImpresso({
     .filter((g) => !pedidosInsumos.has(g.insumo_id))
     .sort((a, b) => porNome(a.insumo_nome, b.insumo_nome))
     .map((g) => {
-      const e = escolhas.get(g.insumo_id)
+      const e = escolhas.get(g.insumo_id)?.[0]
       return { codigo: null, nome: g.insumo_nome, quantidade: e?.quantidade ?? null, unidade: e?.quantidade_unidade ?? null, insumo_id: g.insumo_id }
     })
 

@@ -18,7 +18,7 @@ export default async function MapasPage() {
   const supabase = await createClient()
   const { data: mapas } = await supabase
     .from('mapas_cotacao')
-    .select('id, titulo, status, cotacoes_ids, created_at, aprovado_em, aprovado_por, valor_total, mapa_cotacao_itens(id), cotacoes_proprias(id, numero, cotacoes(id))')
+    .select('id, titulo, status, cotacoes_ids, created_at, aprovado_em, aprovado_por, valor_total, mapa_cotacao_itens(insumo_id), cotacoes_proprias(id, numero, cotacoes(id))')
     .order('created_at', { ascending: false })
 
   const rascunhos = mapas?.filter((m) => m.status === 'rascunho').length ?? 0
@@ -72,7 +72,8 @@ export default async function MapasPage() {
             <tbody>
               {mapas.map((m) => {
                 const status = STATUS[m.status as keyof typeof STATUS] ?? STATUS.rascunho
-                const totalItens = (m.mapa_cotacao_itens as { id: string }[])?.length ?? 0
+                // Insumos, não ofertas: a compra dividida entre fornecedores conta uma vez
+                const totalItens = new Set(((m.mapa_cotacao_itens ?? []) as { insumo_id: string }[]).map((i) => i.insumo_id)).size
                 const cotacao = m.cotacoes_proprias as { id: string; numero: string; cotacoes: { id: string }[] } | null
                 // Rascunho compara os orçamentos que a cotação tem agora; aprovado, os que foram gravados
                 const orcamentos = cotacao && m.status === 'rascunho' ? cotacao.cotacoes.length : m.cotacoes_ids.length

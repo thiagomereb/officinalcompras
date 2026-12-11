@@ -108,15 +108,12 @@ export default async function MapaPage({ params }: { params: Promise<{ id: strin
       : Promise.resolve({} as Record<string, UltimaCompra>),
   ])
 
-  const escolhasSalvas: Record<string, EscolhaSalva> = {}
-  for (const e of escolhasRows ?? []) {
-    if (!e.cotacao_item_id) continue
-    escolhasSalvas[e.insumo_id] = {
-      cotacao_item_id: e.cotacao_item_id,
-      quantidade: e.quantidade,
-      quantidade_unidade: e.quantidade_unidade,
-    }
-  }
+  // Todas as ofertas marcadas: um insumo pode ter mais de uma (compra dividida)
+  const escolhasSalvas: EscolhaSalva[] = (escolhasRows ?? []).flatMap((e) =>
+    e.cotacao_item_id
+      ? [{ insumo_id: e.insumo_id, cotacao_item_id: e.cotacao_item_id, quantidade: e.quantidade, quantidade_unidade: e.quantidade_unidade }]
+      : [],
+  )
 
   return (
     <div className="pagina">

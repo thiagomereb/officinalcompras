@@ -41,7 +41,7 @@ function documento(produtos: number, fornecedores: number): DocumentoMapa {
     })),
     fornecedores: nomes,
     grupos: [{ insumo_id: 'acido', insumo_nome: 'ÁCIDO BÓRICO', candidatos: [candidato('a', nomes[0], 100), candidato('b', nomes[1], 80)] }],
-    escolhas: new Map([['acido', { cotacao_item_id: 'b', quantidade: 1000, quantidade_unidade: 'g' }]]),
+    escolhas: new Map([['acido', [{ cotacao_item_id: 'b', quantidade: 1000, quantidade_unidade: 'g' }]]]),
   }
 }
 

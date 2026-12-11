@@ -5,20 +5,26 @@ import Link from 'next/link'
 import { Check, Save, FileDown, ShoppingCart, Wand2 } from 'lucide-react'
 import { comIpi, type CandidatoItem, type GrupoInsumo } from '@/lib/comparacao'
 import type { salvarSelecoes, aprovarMapa, negociarPreco } from '@/app/(dashboard)/mapas/actions'
-import { sugestaoDoGrupo, valorEstimado } from '@/lib/compras'
+import { quantidadeRestante, sugestaoDoGrupo, valorEstimado } from '@/lib/compras'
 import type { QuantidadePedida, UltimaCompra } from '@/lib/mapas'
 import type { ProdutoSemOferta } from '@/lib/mapa-impresso'
-import { UNIDADES_QUANTIDADE, ehUnidadeQuantidade, type UnidadeQuantidade } from '@/lib/unidades'
+import { UNIDADES_QUANTIDADE, ehUnidadeQuantidade, quantidadeNaBase, type UnidadeQuantidade } from '@/lib/unidades'
 import { LeituraPreco } from '@/components/ui/LeituraPreco'
 import { PrecoNegociavel } from '@/components/ui/PrecoNegociavel'
 
 type InfoDuplicata = { outroId: string; outroNome: string; eMaisBarato: boolean; diffPct: number }
 
+// Uma oferta marcada para comprar, como está gravada. Um insumo pode ter mais
+// de uma: a compra dividida entre fornecedores
 export type EscolhaSalva = {
+  insumo_id: string
   cotacao_item_id: string
   quantidade: number | null
   quantidade_unidade: string | null
 }
+
+// Oferta marcada na tela, com a quantidade dela (texto, como está no campo)
+type Selecao = { insumo_id: string; quantidade: string; unidade: UnidadeQuantidade | '' }
 
 interface Props {
   grupos: GrupoInsumo[]
@@ -26,7 +32,7 @@ interface Props {
   semOferta?: ProdutoSemOferta[]
   // Insumos que a cotação própria marca como URGENTE
   urgentes?: string[]
-  escolhasSalvas: Record<string, EscolhaSalva>
+  escolhasSalvas: EscolhaSalva[]
   // Quanto a cotação própria pediu de cada insumo: é a quantidade inicial da compra
   quantidadesPedidas?: Record<string, QuantidadePedida>
   mapaId: string
@@ -68,6 +74,28 @@ function unidadePadrao(c: CandidatoItem): UnidadeQuantidade | '' {
   return ''
 }
 
+const quantidadeDe = (s: Selecao) => ({ quantidade: s.quantidade ? Number(s.quantidade) : null, unidade: s.unidade || null })
+
+// Soma das quantidades escolhidas na unidade do pedido; null se alguma é de
+// outra grandeza (não se soma)
+function somaNaUnidade(selecoes: Selecao[], unidade: UnidadeQuantidade): number | null {
+  const referencia = quantidadeNaBase(1, unidade)
+  let total = 0
+  for (const s of selecoes) {
+    const { quantidade, unidade: u } = quantidadeDe(s)
+    if (quantidade == null || !u) continue
+    const q = quantidadeNaBase(quantidade, u)
+    if (q.base !== referencia.base) return null
+    total += q.valor
+  }
+  return total / referencia.valor
+}
+
+// Clique na linha marca ou desmarca a oferta, menos quando foi num controle
+// dela (o lápis do preço, a própria caixa)
+const cliqueEmControle = (e: React.MouseEvent) =>
+  (e.target as HTMLElement).closest('button, input, select, a, form, label') != null
+
 export function ComparacaoTable({
   grupos,
   semOferta = [],
@@ -83,26 +111,27 @@ export function ComparacaoTable({
   onAprovar,
   onNegociar,
 }: Props) {
-  const salvas = Object.entries(escolhasSalvas)
-  const [escolhas, setEscolhas] = useState<Record<string, string>>(() =>
-    Object.fromEntries(salvas.map(([k, v]) => [k, v.cotacao_item_id])),
-  )
-  // A quantidade salva vale; sem ela, começa pela quantidade pedida na cotação própria
-  const [quantidades, setQuantidades] = useState<Record<string, string>>(() => ({
-    ...Object.fromEntries(Object.entries(quantidadesPedidas).map(([k, v]) => [k, String(v.quantidade)])),
-    ...Object.fromEntries(salvas.flatMap(([k, v]) => (v.quantidade != null ? [[k, String(v.quantidade)]] : []))),
-  }))
-  const [unidades, setUnidades] = useState<Record<string, UnidadeQuantidade | ''>>(() => ({
-    ...Object.fromEntries(Object.entries(quantidadesPedidas).map(([k, v]) => [k, v.unidade])),
-    ...Object.fromEntries(
-      salvas.flatMap(([k, v]) =>
-        v.quantidade != null && ehUnidadeQuantidade(v.quantidade_unidade) ? [[k, v.quantidade_unidade]] : [],
-      ),
+  // Ofertas marcadas, pela oferta (cotacao_item_id). A quantidade salva vale;
+  // sem ela, começa pela quantidade pedida na cotação própria
+  const [selecoes, setSelecoes] = useState<Record<string, Selecao>>(() =>
+    Object.fromEntries(
+      escolhasSalvas.map((e) => {
+        const pedido = quantidadesPedidas[e.insumo_id]
+        const salva = e.quantidade != null && ehUnidadeQuantidade(e.quantidade_unidade)
+        return [
+          e.cotacao_item_id,
+          {
+            insumo_id: e.insumo_id,
+            quantidade: salva ? String(e.quantidade) : pedido ? String(pedido.quantidade) : '',
+            unidade: salva ? (e.quantidade_unidade as UnidadeQuantidade) : (pedido?.unidade ?? ''),
+          },
+        ]
+      }),
     ),
-  }))
+  )
   const [alterado, setAlterado] = useState(false)
   // A ordem de compra sai das escolhas gravadas: no rascunho, precisa ter salvo
-  const [temSalvas, setTemSalvas] = useState(salvas.length > 0)
+  const [temSalvas, setTemSalvas] = useState(escolhasSalvas.length > 0)
   const [acao, setAcao] = useState<'salvar' | 'aprovar' | null>(null)
   const [pending, startTransition] = useTransition()
   const [mensagem, setMensagem] = useState<{ ok: boolean; texto: string } | null>(null)
@@ -112,41 +141,69 @@ export function ComparacaoTable({
     setMensagem(null)
   }
 
-  function escolher(insumoId: string, candidato: CandidatoItem) {
+  // A primeira oferta marcada de um insumo começa com a quantidade pedida; as
+  // seguintes (compra dividida), com o que ainda falta do pedido
+  function novaSelecao(insumoId: string, c: CandidatoItem, atuais: Record<string, Selecao>): Selecao {
+    const pedido = quantidadesPedidas[insumoId]
+    const outras = Object.values(atuais).filter((s) => s.insumo_id === insumoId)
+    if (!outras.length) {
+      return { insumo_id: insumoId, quantidade: pedido ? String(pedido.quantidade) : '', unidade: pedido?.unidade ?? unidadePadrao(c) }
+    }
+    const falta = quantidadeRestante(pedido, outras.map(quantidadeDe))
+    return {
+      insumo_id: insumoId,
+      quantidade: falta ? String(falta.quantidade) : '',
+      unidade: falta?.unidade ?? pedido?.unidade ?? unidadePadrao(c),
+    }
+  }
+
+  function alternar(insumoId: string, c: CandidatoItem) {
     if (congelado) return
-    setEscolhas((s) => ({ ...s, [insumoId]: candidato.cotacao_item_id }))
-    if (!unidades[insumoId]) setUnidades((u) => ({ ...u, [insumoId]: unidadePadrao(candidato) }))
+    setSelecoes((atuais) =>
+      atuais[c.cotacao_item_id]
+        ? Object.fromEntries(Object.entries(atuais).filter(([id]) => id !== c.cotacao_item_id))
+        : { ...atuais, [c.cotacao_item_id]: novaSelecao(insumoId, c, atuais) },
+    )
+    marcarAlterado()
+  }
+
+  function mudar(cotacaoItemId: string, campos: Partial<Selecao>) {
+    setSelecoes((s) => ({ ...s, [cotacaoItemId]: { ...s[cotacaoItemId], ...campos } }))
     marcarAlterado()
   }
 
   function naoComprar(insumoId: string) {
-    setEscolhas((s) => Object.fromEntries(Object.entries(s).filter(([k]) => k !== insumoId)))
+    setSelecoes((s) => Object.fromEntries(Object.entries(s).filter(([, v]) => v.insumo_id !== insumoId)))
     marcarAlterado()
   }
 
-  // Decisão explícita do comprador, nunca automática
+  // Decisão explícita do comprador, nunca automática: só nos insumos sem nenhuma oferta marcada
   function usarSugestoes() {
-    const novas: Record<string, string> = {}
-    const novasUnidades: Record<string, UnidadeQuantidade | ''> = {}
-    for (const g of grupos) {
-      const s = sugestaoDoGrupo(g)
-      if (!escolhas[g.insumo_id] && s) {
-        novas[g.insumo_id] = s.cotacao_item_id
-        if (!unidades[g.insumo_id]) novasUnidades[g.insumo_id] = unidadePadrao(s)
+    setSelecoes((atuais) => {
+      const novas = { ...atuais }
+      for (const g of grupos) {
+        const s = sugestaoDoGrupo(g)
+        if (s && !Object.values(novas).some((x) => x.insumo_id === g.insumo_id)) {
+          novas[s.cotacao_item_id] = novaSelecao(g.insumo_id, s, novas)
+        }
       }
-    }
-    setEscolhas((e) => ({ ...e, ...novas }))
-    setUnidades((u) => ({ ...u, ...novasUnidades }))
+      return novas
+    })
     marcarAlterado()
   }
+
+  // Ofertas que estão no mapa: uma marcação de oferta que saiu (item excluído do orçamento) não vai
+  const ofertasNoMapa = new Set(grupos.flatMap((g) => g.candidatos.map((c) => c.cotacao_item_id)))
 
   function payload() {
-    return Object.entries(escolhas).map(([insumo_id, cotacao_item_id]) => ({
-      insumo_id,
-      cotacao_item_id,
-      quantidade: quantidades[insumo_id] ? Number(quantidades[insumo_id]) : null,
-      quantidade_unidade: unidades[insumo_id] || null,
-    }))
+    return Object.entries(selecoes)
+      .filter(([id]) => ofertasNoMapa.has(id))
+      .map(([cotacao_item_id, s]) => ({
+        insumo_id: s.insumo_id,
+        cotacao_item_id,
+        quantidade: s.quantidade ? Number(s.quantidade) : null,
+        quantidade_unidade: s.unidade || null,
+      }))
   }
 
   function salvar() {
@@ -159,7 +216,7 @@ export function ComparacaoTable({
         return
       }
       setAlterado(false)
-      setTemSalvas(Object.keys(escolhas).length > 0)
+      setTemSalvas(payload().length > 0)
       setMensagem({ ok: true, texto: 'Rascunho salvo.' })
     })
   }
@@ -176,16 +233,21 @@ export function ComparacaoTable({
     })
   }
 
-  const candidatoEscolhido = (g: GrupoInsumo) => g.candidatos.find((c) => c.cotacao_item_id === escolhas[g.insumo_id])
+  // As ofertas marcadas de um insumo, na ordem da comparação
+  const escolhidasDo = (g: GrupoInsumo) => g.candidatos.filter((c) => selecoes[c.cotacao_item_id])
+  const valorDe = (c: CandidatoItem) => {
+    const { quantidade, unidade } = quantidadeDe(selecoes[c.cotacao_item_id])
+    return valorEstimado(c, quantidade, unidade)
+  }
+  const valorDoInsumo = (g: GrupoInsumo) =>
+    escolhidasDo(g).reduce((soma, c) => {
+      const v = valorDe(c)
+      return v.tipo === 'valor' ? soma + v.valor : soma
+    }, 0)
 
-  const totalEscolhidos = grupos.filter((g) => candidatoEscolhido(g)).length
-  const totalEstimado = grupos.reduce((soma, g) => {
-    const c = candidatoEscolhido(g)
-    if (!c) return soma
-    const v = valorEstimado(c, quantidades[g.insumo_id] ? Number(quantidades[g.insumo_id]) : null, unidades[g.insumo_id] || null)
-    return v.tipo === 'valor' ? soma + v.valor : soma
-  }, 0)
-  const temSugestaoPendente = grupos.some((g) => !escolhas[g.insumo_id] && sugestaoDoGrupo(g))
+  const totalEscolhidos = grupos.filter((g) => escolhidasDo(g).length > 0).length
+  const totalEstimado = grupos.reduce((soma, g) => soma + valorDoInsumo(g), 0)
+  const temSugestaoPendente = grupos.some((g) => !escolhidasDo(g).length && sugestaoDoGrupo(g))
 
   // Cotados e sem resposta juntos, em ordem alfabética: o produto fica onde o
   // comprador procura, tenha oferta ou não
@@ -277,8 +339,10 @@ export function ComparacaoTable({
       {!congelado && (
         <p className="text-[12.5px] text-ardosia">
           A <span className="font-medium text-grafite">sugestão</span> é a oferta de menor preço por unidade base. Prazos e
-          frete ficam ao lado para você pesar. A escolha é sua: clique na oferta que vai comprar. Negociou com o
-          fornecedor? O lápis no preço grava o valor combinado, que passa a valer no mapa e na ordem de compra.
+          frete ficam ao lado para você pesar. A escolha é sua: clique na oferta que vai comprar. Para dividir a compra
+          entre fornecedores, marque mais de uma: cada uma tem a sua quantidade, e a segunda já começa com o que falta
+          do pedido. Negociou com o fornecedor? O lápis no preço grava o valor combinado, que passa a valer no mapa e na
+          ordem de compra.
         </p>
       )}
 
@@ -313,13 +377,14 @@ export function ComparacaoTable({
             </section>
           )
         }
-        const escolhido = candidatoEscolhido(grupo)
+        const escolhidas = escolhidasDo(grupo)
+        // Compra dividida entre mais de uma oferta
+        const dividida = escolhidas.length > 1
         const sugestao = sugestaoDoGrupo(grupo)
         const duplicata = duplicatasInfo?.[grupo.insumo_id]
         const ultima = ultimasCompras[grupo.insumo_id]
-        const qtd = quantidades[grupo.insumo_id] ?? ''
-        const unidade = unidades[grupo.insumo_id] ?? ''
-        const valor = escolhido ? valorEstimado(escolhido, qtd ? Number(qtd) : null, unidade || null) : null
+        const pedido = quantidadesPedidas[grupo.insumo_id]
+        const somadas = dividida && pedido ? somaNaUnidade(escolhidas.map((c) => selecoes[c.cotacao_item_id]), pedido.unidade) : null
 
         return (
           <section key={grupo.insumo_id} className="painel" aria-labelledby={`insumo-${grupo.insumo_id}`}>
@@ -338,7 +403,8 @@ export function ComparacaoTable({
                         +{duplicata.diffPct.toFixed(0)}% que &ldquo;{duplicata.outroNome}&rdquo;, mesmo insumo
                       </span>
                     ))}
-                  {congelado && !escolhido && <span className="selo">não comprado</span>}
+                  {congelado && !escolhidas.length && <span className="selo">não comprado</span>}
+                  {dividida && <span className="selo">compra dividida</span>}
                 </div>
                 <UltimaCompraLinha ultima={ultima} />
               </div>
@@ -360,7 +426,7 @@ export function ComparacaoTable({
                 </thead>
                 <tbody>
                   {grupo.candidatos.map((c) => {
-                    const isEscolhido = escolhido?.cotacao_item_id === c.cotacao_item_id
+                    const isEscolhido = !!selecoes[c.cotacao_item_id]
                     const isSugestao = sugestao?.cotacao_item_id === c.cotacao_item_id
                     const embalagem = [c.quantidade_minima ? String(c.quantidade_minima) : '', c.unidade ?? ''].filter(Boolean).join(' ')
                     const detalhes = [
@@ -370,17 +436,16 @@ export function ComparacaoTable({
                     return (
                       <tr
                         key={c.cotacao_item_id}
-                        onClick={() => escolher(grupo.insumo_id, c)}
+                        onClick={(e) => !cliqueEmControle(e) && alternar(grupo.insumo_id, c)}
                         className={`${congelado ? '' : 'cursor-pointer'} ${isEscolhido ? 'escolhido' : ''}`}
                       >
                         <td>
                           <input
-                            type="radio"
-                            name={`escolha-${grupo.insumo_id}`}
+                            type="checkbox"
                             checked={isEscolhido}
                             disabled={congelado}
-                            onChange={() => escolher(grupo.insumo_id, c)}
-                            aria-label={`Escolher ${c.fornecedor_nome}`}
+                            onChange={() => alternar(grupo.insumo_id, c)}
+                            aria-label={`Comprar de ${c.fornecedor_nome}`}
                             className="h-4 w-4 cursor-pointer accent-grafite"
                           />
                         </td>
@@ -433,76 +498,118 @@ export function ComparacaoTable({
               </table>
             </div>
 
-            {escolhido && (
-              <div className="flex flex-wrap items-end gap-x-5 gap-y-3 border-t border-linha-2 px-4 py-3">
-                <div>
-                  <span className="legenda">Quantidade</span>
-                  {congelado ? (
-                    <p className="leitura text-[13.5px]">{qtd ? `${Number(qtd).toLocaleString('pt-BR')} ${unidade}` : '—'}</p>
-                  ) : (
-                    <div className="flex gap-1.5">
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
-                        value={qtd}
-                        onChange={(e) => {
-                          setQuantidades((q) => ({ ...q, [grupo.insumo_id]: e.target.value }))
-                          marcarAlterado()
-                        }}
-                        aria-label={`Quantidade de ${grupo.insumo_nome}`}
-                        className="campo campo-sm leitura w-28 text-right"
-                        placeholder="0"
-                      />
-                      <select
-                        value={unidade}
-                        onChange={(e) => {
-                          setUnidades((u) => ({ ...u, [grupo.insumo_id]: e.target.value as UnidadeQuantidade | '' }))
-                          marcarAlterado()
-                        }}
-                        aria-label={`Unidade da quantidade de ${grupo.insumo_nome}`}
-                        className="campo campo-sm w-20"
-                      >
-                        <option value="">—</option>
-                        {UNIDADES_QUANTIDADE.map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  {quantidadesPedidas[grupo.insumo_id] && (
-                    <p className="ajuda mt-1">
-                      Pedido na cotação:{' '}
-                      <span className="leitura">
-                        {quantidadesPedidas[grupo.insumo_id].quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}{' '}
-                        {quantidadesPedidas[grupo.insumo_id].unidade}
-                      </span>
-                    </p>
-                  )}
-                </div>
+            {escolhidas.length > 0 && (
+              <div className="space-y-3 border-t border-linha-2 px-4 py-3">
+                {escolhidas.map((c) => {
+                  const s = selecoes[c.cotacao_item_id]
+                  const valor = valorDe(c)
+                  const rotulo = dividida ? `${grupo.insumo_nome} (${c.fornecedor_nome})` : grupo.insumo_nome
+                  return (
+                    <div key={c.cotacao_item_id} className="flex flex-wrap items-end gap-x-5 gap-y-2">
+                      {/* Com a compra dividida, cada linha diz de quem é */}
+                      {dividida && (
+                        <div className="w-full sm:w-56">
+                          <span className="legenda">Fornecedor</span>
+                          <p className="truncate text-[13.5px] font-medium" title={c.fornecedor_nome}>
+                            {c.fornecedor_nome}
+                          </p>
+                        </div>
+                      )}
+                      <div>
+                        <span className="legenda">Quantidade</span>
+                        {congelado ? (
+                          <p className="leitura text-[13.5px]">
+                            {s.quantidade ? `${Number(s.quantidade).toLocaleString('pt-BR')} ${s.unidade}` : '—'}
+                          </p>
+                        ) : (
+                          <div className="flex gap-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              value={s.quantidade}
+                              onChange={(e) => mudar(c.cotacao_item_id, { quantidade: e.target.value })}
+                              aria-label={`Quantidade de ${rotulo}`}
+                              className="campo campo-sm leitura w-28 text-right"
+                              placeholder="0"
+                            />
+                            <select
+                              value={s.unidade}
+                              onChange={(e) => mudar(c.cotacao_item_id, { unidade: e.target.value as UnidadeQuantidade | '' })}
+                              aria-label={`Unidade da quantidade de ${rotulo}`}
+                              className="campo campo-sm w-20"
+                            >
+                              <option value="">—</option>
+                              {UNIDADES_QUANTIDADE.map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
 
-                <div className="min-w-[110px]">
-                  <span className="legenda">Valor estimado</span>
-                  <p className="text-[13.5px]">
-                    {valor?.tipo === 'valor' ? (
-                      <span className="leitura font-medium">{moeda(valor.valor)}</span>
-                    ) : valor?.tipo === 'grandeza_diferente' ? (
-                      <span className="text-oxido">oferta vendida por {valor.base}</span>
-                    ) : valor?.tipo === 'sem_conversao' ? (
-                      <span className="text-ardosia">sem conversão</span>
-                    ) : (
-                      <span className="text-ardosia-2">—</span>
+                      <div className="min-w-[110px]">
+                        <span className="legenda">Valor estimado</span>
+                        <p className="text-[13.5px]">
+                          {valor.tipo === 'valor' ? (
+                            <span className="leitura font-medium">{moeda(valor.valor)}</span>
+                          ) : valor.tipo === 'grandeza_diferente' ? (
+                            <span className="text-oxido">oferta vendida por {valor.base}</span>
+                          ) : valor.tipo === 'sem_conversao' ? (
+                            <span className="text-ardosia">sem conversão</span>
+                          ) : (
+                            <span className="text-ardosia-2">—</span>
+                          )}
+                        </p>
+                      </div>
+
+                      {!congelado && dividida && (
+                        <button
+                          type="button"
+                          onClick={() => alternar(grupo.insumo_id, c)}
+                          className="btn btn-fantasma btn-sm"
+                          title="Deixar de comprar deste fornecedor"
+                        >
+                          Tirar
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <p className="text-[12px] text-ardosia">
+                    {pedido && (
+                      <>
+                        Pedido na cotação:{' '}
+                        <span className="leitura">
+                          {quantidadeBR(pedido.quantidade)} {pedido.unidade}
+                        </span>
+                      </>
+                    )}
+                    {dividida && somadas != null && pedido && (
+                      <>
+                        {' · '}somando os fornecedores:{' '}
+                        <span className={`leitura ${Math.abs(somadas - pedido.quantidade) > 1e-9 ? 'text-oxido' : ''}`}>
+                          {quantidadeBR(somadas)} {pedido.unidade}
+                        </span>
+                      </>
+                    )}
+                    {dividida && valorDoInsumo(grupo) > 0 && (
+                      <>
+                        {' · '}total do insumo{' '}
+                        <span className="leitura font-medium text-grafite">{moeda(valorDoInsumo(grupo))}</span>
+                      </>
                     )}
                   </p>
+                  {!congelado && (
+                    <button type="button" onClick={() => naoComprar(grupo.insumo_id)} className="btn btn-fantasma btn-sm ml-auto">
+                      Não comprar
+                    </button>
+                  )}
                 </div>
-
-                {!congelado && (
-                  <button onClick={() => naoComprar(grupo.insumo_id)} className="btn btn-fantasma btn-sm ml-auto">
-                    Não comprar
-                  </button>
-                )}
               </div>
             )}
           </section>

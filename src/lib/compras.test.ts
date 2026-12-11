@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { compararOfertas, agruparPorInsumo, type OfertaCotacao } from './comparacao'
-import { montarAprovacao, sugestaoDoGrupo, valorEstimado, type Escolha } from './compras'
+import { montarAprovacao, quantidadeRestante, sugestaoDoGrupo, valorEstimado, type Escolha } from './compras'
 
 function oferta(over: Partial<OfertaCotacao> & Pick<OfertaCotacao, 'cotacao_item_id'>): OfertaCotacao {
   return {
@@ -102,5 +102,52 @@ describe('montarAprovacao', () => {
 
   it('exige ao menos uma escolha', () => {
     expect(montarAprovacao(grupos, []).ok).toBe(false)
+  })
+
+  it('aceita a compra dividida entre dois fornecedores do mesmo insumo', () => {
+    const r = montarAprovacao(grupos, [
+      escolha({ cotacao_item_id: 'galena', quantidade: 2, quantidade_unidade: 'kg' }),
+      escolha({ cotacao_item_id: 'fagron', quantidade: 500, quantidade_unidade: 'g' }),
+      // A mesma oferta repetida conta uma vez
+      escolha({ cotacao_item_id: 'galena', quantidade: 2, quantidade_unidade: 'kg' }),
+    ])
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.itens.map((i) => [i.fornecedor_nome, i.valor_total])).toEqual([
+      ['galena', 170],
+      ['fagron', 56],
+    ])
+    expect(r.valorTotal).toBe(226)
+  })
+
+  it('com mais de um fornecedor no insumo, o erro diz de qual é', () => {
+    const r = montarAprovacao(grupos, [escolha({}), escolha({ cotacao_item_id: 'fagron', quantidade: null })])
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.erros).toEqual(['Ácido Ascórbico (fagron): informe a quantidade a comprar.'])
+  })
+})
+
+describe('quantidadeRestante', () => {
+  it('é o que falta do pedido, na unidade do pedido', () => {
+    expect(quantidadeRestante({ quantidade: 1, unidade: 'kg' }, [])).toEqual({ quantidade: 1, unidade: 'kg' })
+    expect(quantidadeRestante({ quantidade: 1, unidade: 'kg' }, [{ quantidade: 600, unidade: 'g' }])).toEqual({
+      quantidade: 0.4,
+      unidade: 'kg',
+    })
+  })
+
+  it('sem nada faltando, sem pedido ou com grandezas diferentes: null', () => {
+    expect(quantidadeRestante({ quantidade: 500, unidade: 'g' }, [{ quantidade: 500, unidade: 'g' }])).toBeNull()
+    expect(quantidadeRestante({ quantidade: 500, unidade: 'g' }, [{ quantidade: 1, unidade: 'kg' }])).toBeNull()
+    expect(quantidadeRestante(undefined, [])).toBeNull()
+    expect(quantidadeRestante({ quantidade: 500, unidade: 'g' }, [{ quantidade: 1, unidade: 'L' }])).toBeNull()
+  })
+
+  it('ignora escolha ainda sem quantidade', () => {
+    expect(quantidadeRestante({ quantidade: 500, unidade: 'g' }, [{ quantidade: null, unidade: 'g' }])).toEqual({
+      quantidade: 500,
+      unidade: 'g',
+    })
   })
 })

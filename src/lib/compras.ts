@@ -1,7 +1,9 @@
 import type { CandidatoItem, GrupoInsumo } from './comparacao'
 import { quantidadeNaBase, type UnidadeQuantidade } from './unidades'
 
-// O que o comprador decidiu para um insumo no mapa
+// Uma oferta que o comprador decidiu comprar no mapa, com quanto dela. Um
+// insumo pode ter mais de uma: a compra dividida entre fornecedores (ou entre
+// embalagens do mesmo fornecedor)
 export type Escolha = {
   insumo_id: string
   cotacao_item_id: string
@@ -80,6 +82,28 @@ export function valorEstimado(
   return { tipo: 'valor', valor: centavos(q.valor * candidato.preco_base) }
 }
 
+// Quanto do pedido ainda falta escolher, na unidade do pedido: é a quantidade
+// com que começa a segunda (terceira...) oferta escolhida de um insumo. null
+// quando não falta nada ou quando as quantidades não se somam (grandezas diferentes).
+export function quantidadeRestante(
+  pedido: { quantidade: number; unidade: UnidadeQuantidade } | undefined,
+  escolhidas: { quantidade: number | null; unidade: UnidadeQuantidade | null }[],
+): { quantidade: number; unidade: UnidadeQuantidade } | null {
+  if (!pedido || !(pedido.quantidade > 0)) return null
+  const total = quantidadeNaBase(pedido.quantidade, pedido.unidade)
+  let ja = 0
+  for (const e of escolhidas) {
+    if (e.quantidade == null || !(e.quantidade > 0) || !e.unidade) continue
+    const q = quantidadeNaBase(e.quantidade, e.unidade)
+    if (q.base !== total.base) return null
+    ja += q.valor
+  }
+  const falta = total.valor - ja
+  if (falta <= 1e-9) return null
+  const fator = quantidadeNaBase(1, pedido.unidade).valor
+  return { quantidade: Math.round((falta / fator) * 10_000) / 10_000, unidade: pedido.unidade }
+}
+
 export type ResultadoAprovacao =
   | { ok: true; itens: ItemAprovado[]; comparacao: ComparacaoCongelada; valorTotal: number }
   | { ok: false; erros: string[] }
@@ -93,12 +117,17 @@ export function montarAprovacao(grupos: GrupoInsumo[], escolhas: Escolha[]): Res
   }
 
   const porInsumo = new Map(grupos.map((g) => [g.insumo_id, g]))
-  const vistos = new Set<string>()
+  // Quantas ofertas de cada insumo foram escolhidas: com mais de uma, o erro diz de qual fornecedor é
+  const porInsumoEscolhidas = new Map<string, number>()
+  for (const e of escolhas) porInsumoEscolhidas.set(e.insumo_id, (porInsumoEscolhidas.get(e.insumo_id) ?? 0) + 1)
+  const vistas = new Set<string>()
   const itens: ItemAprovado[] = []
 
   for (const escolha of escolhas) {
-    if (vistos.has(escolha.insumo_id)) continue
-    vistos.add(escolha.insumo_id)
+    // A mesma oferta duas vezes no mesmo insumo conta uma
+    const chave = `${escolha.insumo_id}|${escolha.cotacao_item_id}`
+    if (vistas.has(chave)) continue
+    vistas.add(chave)
 
     const grupo = porInsumo.get(escolha.insumo_id)
     const candidato = grupo?.candidatos.find((c) => c.cotacao_item_id === escolha.cotacao_item_id)
@@ -107,15 +136,14 @@ export function montarAprovacao(grupos: GrupoInsumo[], escolhas: Escolha[]): Res
       continue
     }
 
+    const nome = (porInsumoEscolhidas.get(grupo.insumo_id) ?? 0) > 1 ? `${grupo.insumo_nome} (${candidato.fornecedor_nome})` : grupo.insumo_nome
     const valor = valorEstimado(candidato, escolha.quantidade, escolha.quantidade_unidade)
     if (valor.tipo === 'sem_quantidade') {
-      erros.push(`${grupo.insumo_nome}: informe a quantidade a comprar.`)
+      erros.push(`${nome}: informe a quantidade a comprar.`)
       continue
     }
     if (valor.tipo === 'grandeza_diferente') {
-      erros.push(
-        `${grupo.insumo_nome}: a quantidade está em ${escolha.quantidade_unidade}, mas a oferta escolhida é vendida por ${valor.base}.`,
-      )
+      erros.push(`${nome}: a quantidade está em ${escolha.quantidade_unidade}, mas a oferta escolhida é vendida por ${valor.base}.`)
       continue
     }
 
